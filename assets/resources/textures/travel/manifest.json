@@ -1,0 +1,80 @@
+[
+  {
+    "name": "sweater",
+    "file": "sweater.png",
+    "width": 473,
+    "height": 527
+  },
+  {
+    "name": "camera",
+    "file": "camera.png",
+    "width": 415,
+    "height": 336
+  },
+  {
+    "name": "umbrella",
+    "file": "umbrella.png",
+    "width": 200,
+    "height": 588
+  },
+  {
+    "name": "hairdryer",
+    "file": "hairdryer.png",
+    "width": 428,
+    "height": 468
+  },
+  {
+    "name": "sunglasses",
+    "file": "sunglasses.png",
+    "width": 440,
+    "height": 180
+  },
+  {
+    "name": "sandals",
+    "file": "sandals.png",
+    "width": 192,
+    "height": 409
+  },
+  {
+    "name": "pouch",
+    "file": "pouch.png",
+    "width": 192,
+    "height": 416
+  },
+  {
+    "name": "perfume",
+    "file": "perfume.png",
+    "width": 467,
+    "height": 306
+  },
+  {
+    "name": "passport",
+    "file": "passport.png",
+    "width": 260,
+    "height": 473
+  },
+  {
+    "name": "clock",
+    "file": "clock.png",
+    "width": 314,
+    "height": 388
+  },
+  {
+    "name": "toothbrush",
+    "file": "toothbrush.png",
+    "width": 300,
+    "height": 395
+  },
+  {
+    "name": "lotion",
+    "file": "lotion.png",
+    "width": 500,
+    "height": 192
+  },
+  {
+    "name": "item_13",
+    "file": "item_13.png",
+    "width": 223,
+    "height": 348
+  }
+]

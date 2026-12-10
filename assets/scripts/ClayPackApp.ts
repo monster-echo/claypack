@@ -1,0 +1,1786 @@
+import {
+    _decorator,
+    Component,
+    Node,
+    UITransform,
+    Sprite,
+    SpriteFrame,
+    ImageAsset,
+    Texture2D,
+    Label,
+    Color,
+    Graphics,
+    Vec3,
+    Vec2,
+    EventTouch,
+    resources,
+    tween,
+    view,
+    screen,
+    ResolutionPolicy,
+    UIOpacity,
+    AudioSource,
+    AudioClip,
+    profiler,
+    dynamicAtlasManager,
+} from 'cc';
+import { GridModel, rotateCells, getCellsBounds } from './GridModel';
+import { ITEM_CATALOG } from './ItemCatalog';
+import { LEVELS } from './LevelData';
+import { LevelConfig, LevelPieceSpec } from './types';
+import { I18n } from './i18n';
+import { AdService } from './AdService';
+import { AnalyticsService } from './AnalyticsService';
+import { AudioService } from './AudioService';
+import { LifecycleGuard, SafeAreaAdapter, StudioSplash, Toast } from './shared';
+
+const { ccclass } = _decorator;
+
+const ITEM_TILE_COLORS: Record<string, [number, number, number]> = {
+    sweater: [220, 234, 245],
+    camera: [220, 236, 228],
+    umbrella: [245, 235, 208],
+    hairdryer: [245, 222, 228],
+    sunglasses: [246, 225, 214],
+    sandals: [244, 228, 214],
+    pouch: [234, 224, 244],
+    perfume: [244, 224, 232],
+    toothbrush: [231, 224, 242],
+    lotion: [220, 240, 234],
+    big_l_boot: [239, 225, 206],
+    passport: [222, 238, 232],
+    clock: [245, 238, 212],
+    // Bento theme
+    bento_bear: [245, 233, 212],
+    bento_tamago: [248, 238, 204],
+    bento_salmon: [248, 224, 212],
+    bento_shrimp: [246, 228, 204],
+    bento_croissant: [244, 226, 200],
+    bento_dango: [242, 232, 236],
+    bento_chopsticks: [218, 238, 230],
+    bento_milk: [244, 234, 238],
+    // Fridge theme
+    fridge_eggs: [244, 236, 222],
+    fridge_cheese: [248, 238, 200],
+    fridge_milk: [216, 234, 246],
+    // Bakery theme
+    bakery_cake: [250, 226, 232],
+    bakery_croissant_cookie: [248, 234, 212],
+    bakery_eclair: [242, 228, 218],
+    bakery_waffle: [248, 236, 208],
+    bakery_roll: [250, 224, 234],
+    bakery_matcha_puffs: [226, 240, 220],
+    bakery_daifuku: [250, 232, 236],
+    bakery_tart: [248, 226, 224],
+    // Vanity theme
+    vanity_palette: [246, 226, 236],
+    vanity_mirror_comb: [234, 224, 246],
+    vanity_brush: [248, 228, 234],
+    vanity_lipstick: [248, 224, 228],
+    vanity_perfume: [236, 226, 248],
+    vanity_hairbrush: [222, 240, 236],
+    vanity_puff: [250, 230, 236],
+    vanity_polish: [248, 230, 222],
+    // Stationery theme
+    stat_sticky: [248, 242, 214],
+    stat_scissors_ruler: [236, 226, 244],
+    stat_fountain_pen: [232, 224, 246],
+    stat_pencil: [220, 240, 234],
+    stat_notebook: [248, 228, 226],
+    stat_highlighters: [244, 236, 216],
+    stat_washi: [248, 228, 236],
+    stat_stamp: [244, 232, 216],
+    fridge_soda: [248, 224, 220],
+    fridge_watermelon: [246, 224, 228],
+    fridge_celery: [222, 240, 220],
+    fridge_baguette: [244, 228, 204],
+    fridge_jam: [246, 220, 224],
+    // Hardcore Tetromino & Pentomino pastel palette (distinct per piece so player reads interlocking shapes instantly!)
+    hard_t4_camera: [214, 236, 226],
+    hard_z4_scarf: [248, 232, 206],
+    hard_s4_glasses: [248, 222, 214],
+    hard_l4_boot: [238, 220, 200],
+    hard_j4_dryer: [246, 218, 228],
+    hard_i4_umbrella: [246, 238, 202],
+    hard_u5_pillow: [212, 232, 246],
+    hard_p5_sweater: [218, 228, 246],
+    hard_w5_sandals: [246, 226, 212],
+    hard_f5_tshirt: [220, 238, 218],
+    hard_y5_brush: [232, 220, 244],
+    hard_x5_clock: [248, 236, 208],
+    bento_t4_bear: [245, 231, 210],
+    bento_z4_salmon: [248, 222, 212],
+    bento_s4_tamago: [248, 238, 200],
+    bento_l4_shrimp: [246, 224, 198],
+    bento_j4_croissant: [242, 222, 196],
+    bento_i4_dango: [244, 226, 236],
+    bento_p5_bear: [240, 226, 206],
+    bento_u5_croissant: [246, 232, 208],
+    bento_w5_shrimp: [248, 226, 206],
+    bento_y5_chopsticks: [216, 238, 228],
+    bento_f5_milk: [236, 228, 244],
+    fridge_t4_eggs: [244, 234, 218],
+    fridge_z4_cheese: [248, 238, 198],
+    fridge_s4_watermelon: [248, 220, 226],
+    fridge_l4_milk: [214, 234, 246],
+    fridge_j4_jam: [246, 218, 222],
+    fridge_i4_baguette: [244, 226, 200],
+    fridge_p5_soda: [248, 224, 218],
+    fridge_u5_cheese: [248, 236, 206],
+    fridge_w5_watermelon: [246, 222, 230],
+    fridge_f5_celery: [220, 240, 218],
+    fridge_y5_baguette: [240, 224, 198],
+    fridge_x5_eggs: [234, 228, 244],
+};
+
+interface PieceView {
+    spec: LevelPieceSpec;
+    node: Node;
+    spriteNode: Node;
+    shadowNode: Node;
+    rot: number;
+    homePos: Vec3;
+    homeScale: number;
+    isPlaced: boolean;
+}
+
+@ccclass('ClayPackApp')
+export class ClayPackApp extends Component {
+    private currentLevelIndex = 0;
+    private level!: LevelConfig;
+    private grid!: GridModel;
+
+    private rootW = 750;
+    private rootH = 1334;
+
+    private boardSize = 640;
+    private boardCenterY = 175;
+    private cellSize = 80;
+    private gridOriginX = 0;
+    private gridOriginY = 0;
+
+    private bgLayer!: Node;
+    private boardLayer!: Node;
+    private previewGraphics!: Graphics;
+    private gridGuideGraphics!: Graphics;
+    private piecesLayer!: Node;
+    private dragLayer!: Node;
+    private hudLayer!: Node;
+    private winLayer!: Node;
+    private timeUpLayer!: Node;
+    private levelSelectLayer!: Node;
+    private homeLayer!: Node;
+    private pauseLayer!: Node;
+    private settingsLayer!: Node;
+    private privacyLayer!: Node;
+    private privacyTitleLabel!: Label;
+    private privacyBodyLabel!: Label;
+    private privacyGotItLabel!: Label;
+    private levelGridContainer!: Node;
+    private levelPageLabel!: Label;
+    private homeTitleLabel!: Label;
+    private homePlayLabel!: Label;
+    private homeStarsLabel!: Label;
+    private homeThemeLabel!: Label;
+    private settingsSoundLabel!: Label;
+    private settingsLangLabel!: Label;
+    private settingsTitleLabel!: Label;
+    private settingsPrivacyLabel!: Label;
+    private pauseTitleLabel!: Label;
+    private pauseResumeLabel!: Label;
+    private pauseResetLabel!: Label;
+    private hintBtnLabel!: Label;
+    private homeThemeDots: Graphics[] = [];
+    private tipLabel!: Label;
+    private levelSelectPage = 0;
+    private maxUnlockedIndex = 0;
+
+    private levelLabel!: Label;
+    private progressLabel!: Label;
+    private timerLabel!: Label;
+    private streakLabel!: Label;
+    private winTitleLabel!: Label;
+    private winThemeHintLabel!: Label;
+    private winStarNodes: Node[] = [];
+    private nextBtnLabel!: Label;
+    private soundIconSprite!: Sprite;
+    private bgmSource!: AudioSource;
+    private bgmStarted = false;
+    private remainingTime = 60;
+    private timerRunning = false;
+    private usedReviveThisRun = false;
+    private comboCount = 0;
+    private lastSnapTime = 0;
+    private winStreak = 0;
+    private levelStars: Record<number, number> = {};
+
+    private pieceViews: Map<string, PieceView> = new Map();
+    private activeDrag: {
+        pv: PieceView;
+        startWorld: Vec2;
+        startNodePos: Vec3;
+        moved: boolean;
+        wasPlaced: boolean;
+        prevGridX: number;
+        prevGridY: number;
+        prevRot: number;
+    } | null = null;
+
+    private wasTimerRunningBeforePause = false;
+
+    private applyResponsiveResolution() {
+        const frame = screen.windowSize;
+        const aspect = frame.height > 0 ? frame.width / frame.height : 750 / 1334;
+        const designAspect = 750 / 1334;
+        // Phones (tall): FIXED_WIDTH; iPads / tablets / landscape (wider than 9:16): FIXED_HEIGHT so top HUD & bottom tray NEVER clip!
+        const policy = aspect > designAspect ? ResolutionPolicy.FIXED_HEIGHT : ResolutionPolicy.FIXED_WIDTH;
+        view.setDesignResolutionSize(750, 1334, policy);
+    }
+
+    start() {
+        // Prevent Cocos 3.8 WebGL dynamic-atlas texture slot recycling from scrambling Label glyphs
+        dynamicAtlasManager.enabled = false;
+        AdService.init();
+        profiler.hideStats();
+        this.applyResponsiveResolution();
+        view.setResizeCallback(() => {
+            this.applyResponsiveResolution();
+        });
+        const vs = view.getVisibleSize();
+        this.rootW = Math.max(750, vs.width);
+        this.rootH = Math.max(1334, vs.height);
+
+        LifecycleGuard.subscribe({
+            onPause: () => {
+                this.wasTimerRunningBeforePause = this.timerRunning;
+                this.timerRunning = false;
+                if (this.bgmSource?.playing) {
+                    this.bgmSource.pause();
+                }
+                if (
+                    this.homeLayer &&
+                    !this.homeLayer.active &&
+                    !this.winLayer.active &&
+                    !this.timeUpLayer.active &&
+                    !this.pauseLayer.active &&
+                    !this.levelSelectLayer.active
+                ) {
+                    this.openPauseOverlay();
+                }
+            },
+            onResume: () => {
+                if (this.wasTimerRunningBeforePause && !this.pauseLayer?.active && !this.homeLayer?.active) {
+                    this.timerRunning = true;
+                }
+                if (this.bgmStarted && !AudioService.muted && this.bgmSource?.clip && !this.bgmSource.playing) {
+                    this.bgmSource.play();
+                }
+            },
+        });
+
+        this.loadSavedProgress();
+        this.buildStaticLayers();
+        this.initBgm();
+        this.loadLevel(Math.min(this.currentLevelIndex, LEVELS.length - 1));
+        this.showHomeScreen();
+
+        // Play studio splash, then present the cozy polymer clay Home Screen
+        void StudioSplash.play({
+            theme: 'light',
+            region: 'auto',
+        });
+    }
+
+    private loadSavedProgress() {
+        try {
+            const savedCur = parseInt(localStorage.getItem('claypack_cur') || '0', 10);
+            const savedMax = parseInt(localStorage.getItem('claypack_max') || '0', 10);
+            const savedStreak = parseInt(localStorage.getItem('claypack_streak') || '0', 10);
+            const savedStars = JSON.parse(localStorage.getItem('claypack_stars') || '{}');
+            if (!Number.isNaN(savedCur) && savedCur >= 0 && savedCur < LEVELS.length) {
+                this.currentLevelIndex = savedCur;
+            }
+            if (!Number.isNaN(savedMax) && savedMax >= 0) {
+                this.maxUnlockedIndex = Math.min(savedMax, LEVELS.length - 1);
+            }
+            if (!Number.isNaN(savedStreak) && savedStreak >= 0) {
+                this.winStreak = savedStreak;
+            }
+            if (savedStars && typeof savedStars === 'object') {
+                this.levelStars = savedStars;
+            }
+        } catch {
+            // ignore storage restrictions
+        }
+    }
+
+    private saveProgress() {
+        try {
+            localStorage.setItem('claypack_cur', String(this.currentLevelIndex));
+            localStorage.setItem('claypack_max', String(this.maxUnlockedIndex));
+            localStorage.setItem('claypack_streak', String(this.winStreak));
+            localStorage.setItem('claypack_stars', JSON.stringify(this.levelStars));
+        } catch {
+            // ignore storage restrictions
+        }
+    }
+
+    update(dt: number) {
+        if (!this.timerRunning) return;
+        this.remainingTime -= dt;
+        if (this.remainingTime <= 0) {
+            this.remainingTime = 0;
+            this.timerRunning = false;
+            this.refreshTimerLabel();
+            this.onTimeUp();
+        } else {
+            this.refreshTimerLabel();
+        }
+    }
+
+    private initBgm() {
+        this.bgmSource = this.node.addComponent(AudioSource);
+        this.bgmSource.loop = true;
+        this.bgmSource.volume = 0.42;
+        resources.load('audio/bgm_cozy', AudioClip, (err, clip) => {
+            if (!err && clip && this.bgmSource.isValid) {
+                this.bgmSource.clip = clip;
+                if (!AudioService.muted) {
+                    this.bgmSource.play();
+                    this.bgmStarted = true;
+                }
+            }
+        });
+    }
+
+    private ensureBgmStarted() {
+        if (!this.bgmStarted && this.bgmSource?.clip && !AudioService.muted) {
+            this.bgmSource.play();
+            this.bgmStarted = true;
+        }
+    }
+
+    private makeNode(name: string, parent: Node, w = 0, h = 0): Node {
+        const n = new Node(name);
+        const ut = n.addComponent(UITransform);
+        if (w > 0 || h > 0) ut.setContentSize(w, h);
+        parent.addChild(n);
+        return n;
+    }
+
+    private loadSprite(path: string, onLoaded: (sf: SpriteFrame) => void) {
+        resources.load(`${path}/spriteFrame`, SpriteFrame, (err, sf) => {
+            if (!err && sf) {
+                onLoaded(sf);
+                return;
+            }
+            resources.load(path, ImageAsset, (err2, img) => {
+                if (!err2 && img) {
+                    const tex = new Texture2D();
+                    tex.image = img;
+                    const frame = new SpriteFrame();
+                    frame.texture = tex;
+                    onLoaded(frame);
+                }
+            });
+        });
+    }
+
+    private buildStaticLayers() {
+        // Oversized warm cream backdrop so iPad portrait, iPad landscape, and desktop fill edge-to-edge with zero seams
+        const bgSpan = 3000;
+        this.bgLayer = this.makeNode('BgLayer', this.node, bgSpan, bgSpan);
+        const bgG = this.bgLayer.addComponent(Graphics);
+        bgG.fillColor = new Color(245, 239, 228, 255);
+        bgG.rect(-bgSpan / 2, -bgSpan / 2, bgSpan, bgSpan);
+        bgG.fill();
+
+        // Tray card at bottom for unplaced pieces
+        const trayG = this.makeNode('TrayCard', this.bgLayer, 690, 420).addComponent(Graphics);
+        trayG.node.setPosition(0, -375, 0);
+        trayG.fillColor = new Color(238, 228, 209, 255);
+        trayG.roundRect(-345, -210, 690, 420, 32);
+        trayG.fill();
+
+        this.boardLayer = this.makeNode('BoardLayer', this.node, this.boardSize, this.boardSize);
+        this.boardLayer.setPosition(0, this.boardCenterY, 0);
+
+        const guideNode = this.makeNode('GridGuide', this.node);
+        this.gridGuideGraphics = guideNode.addComponent(Graphics);
+
+        const previewNode = this.makeNode('SnapPreview', this.node);
+        this.previewGraphics = previewNode.addComponent(Graphics);
+
+        this.piecesLayer = this.makeNode('PiecesLayer', this.node);
+        this.dragLayer = this.makeNode('DragLayer', this.node);
+        this.hudLayer = this.makeNode('HudLayer', this.node, this.rootW, this.rootH);
+        this.winLayer = this.makeNode('WinLayer', this.node, this.rootW, this.rootH);
+        this.winLayer.active = false;
+        this.timeUpLayer = this.makeNode('TimeUpLayer', this.node, this.rootW, this.rootH);
+        this.timeUpLayer.active = false;
+        this.homeLayer = this.makeNode('HomeLayer', this.node, this.rootW, this.rootH);
+        this.homeLayer.active = false;
+        this.pauseLayer = this.makeNode('PauseLayer', this.node, this.rootW, this.rootH);
+        this.pauseLayer.active = false;
+        this.levelSelectLayer = this.makeNode('LevelSelectLayer', this.node, this.rootW, this.rootH);
+        this.levelSelectLayer.active = false;
+        this.settingsLayer = this.makeNode('SettingsLayer', this.node, this.rootW, this.rootH);
+        this.settingsLayer.active = false;
+        this.privacyLayer = this.makeNode('PrivacyLayer', this.node, this.rootW, this.rootH);
+        this.privacyLayer.active = false;
+
+        this.buildHud();
+        this.buildWinOverlay();
+        this.buildTimeUpOverlay();
+        this.buildLevelSelectOverlay();
+        this.buildPauseOverlay();
+        this.buildHomeScreen();
+        this.buildSettingsOverlay();
+        this.buildPrivacyOverlay();
+    }
+
+    private buildHud() {
+        const safeInsets = SafeAreaAdapter.getInsets();
+        const topY = this.rootH / 2 - Math.max(96, safeInsets.top + 56);
+
+        // Level pill (tap to open 100-level selector)
+        const lvlNode = this.makeNode('LevelLabel', this.hudLayer, 160, 56);
+        lvlNode.setPosition(-275, topY, 0);
+        this.levelLabel = lvlNode.addComponent(Label);
+        this.levelLabel.fontSize = 34;
+        this.levelLabel.isBold = true;
+        this.levelLabel.color = new Color(92, 74, 58, 255);
+        lvlNode.on(Node.EventType.TOUCH_END, () => {
+            this.openLevelSelect();
+        });
+
+        // Countdown timer
+        const timerNode = this.makeNode('TimerLabel', this.hudLayer, 120, 56);
+        timerNode.setPosition(-135, topY, 0);
+        this.timerLabel = timerNode.addComponent(Label);
+        this.timerLabel.fontSize = 32;
+        this.timerLabel.isBold = true;
+        this.timerLabel.color = new Color(112, 92, 72, 255);
+
+        // Progress counter (e.g. 3 / 7)
+        const progNode = this.makeNode('ProgressLabel', this.hudLayer, 110, 56);
+        progNode.setPosition(-20, topY, 0);
+        this.progressLabel = progNode.addComponent(Label);
+        this.progressLabel.fontSize = 28;
+        this.progressLabel.color = new Color(148, 124, 102, 255);
+
+        // Compact streak indicator below level pill when streak >= 2
+        const streakNode = this.makeNode('StreakLabel', this.hudLayer, 160, 34);
+        streakNode.setPosition(-275, topY - 40, 0);
+        this.streakLabel = streakNode.addComponent(Label);
+        this.streakLabel.fontSize = 22;
+        this.streakLabel.isBold = true;
+        this.streakLabel.color = new Color(224, 118, 72, 255);
+
+        // Minimalist polymer clay HUD buttons (Hint + Pause; Reset & Sound live cleanly inside Pause!)
+        const hintBtn = this.createClayButton(this.hudLayer, 'HintBtn', 176, topY, 160, 76, 'textures/ui/btn_coral', I18n.t('hint'), 'textures/ui/icon_hint', () => this.onHintClick());
+        this.hintBtnLabel = hintBtn.getComponentInChildren(Label)!;
+        this.createClayIconButton(this.hudLayer, 'PauseBtn', 316, topY, 76, 'textures/ui/icon_pause', () => this.openPauseOverlay());
+
+        // Subtle one-line interaction hint
+        const tipNode = this.makeNode('TipLabel', this.hudLayer, 600, 36);
+        tipNode.setPosition(0, -148, 0);
+        this.tipLabel = tipNode.addComponent(Label);
+        this.tipLabel.string = I18n.t('tapRotate');
+        this.tipLabel.fontSize = 24;
+        this.tipLabel.color = new Color(160, 140, 118, 255);
+    }
+
+    private getTotalStars(): number {
+        let sum = 0;
+        for (const v of Object.values(this.levelStars)) sum += Number(v) || 0;
+        return sum;
+    }
+
+    private buildHomeScreen() {
+        const bg = this.makeNode('HomeBg', this.homeLayer, 3000, 3000).addComponent(Graphics);
+        bg.fillColor = new Color(245, 239, 228, 255);
+        bg.rect(-1500, -1500, 3000, 3000);
+        bg.fill();
+        this.homeLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
+        // Block touches from passing through to gameplay board behind Home
+        this.homeLayer.on(Node.EventType.TOUCH_START, () => {});
+
+        const safeInsets = SafeAreaAdapter.getInsets();
+        const topY = this.rootH / 2 - Math.max(96, safeInsets.top + 56);
+
+        // Total stars clay pill at top-center
+        const starPill = this.makeNode('StarPill', this.homeLayer, 236, 58);
+        starPill.setPosition(0, topY, 0);
+        const spG = starPill.addComponent(Graphics);
+        spG.fillColor = new Color(236, 224, 204, 255);
+        spG.roundRect(-118, -29, 236, 58, 29);
+        spG.fill();
+        const starIc = this.makeNode('StarIc', starPill, 34, 34);
+        starIc.setPosition(-76, 0, 0);
+        const starIcSp = starIc.addComponent(Sprite);
+        starIcSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.loadSprite('textures/ui/icon_star', (sf) => {
+            if (starIcSp.isValid) starIcSp.spriteFrame = sf;
+        });
+        const starLblNode = this.makeNode('StarLbl', starPill, 148, 44);
+        starLblNode.setPosition(18, 0, 0);
+        this.homeStarsLabel = starLblNode.addComponent(Label);
+        this.homeStarsLabel.fontSize = 28;
+        this.homeStarsLabel.lineHeight = 36;
+        this.homeStarsLabel.isBold = true;
+        this.homeStarsLabel.color = new Color(110, 84, 58, 255);
+
+        // Generous Gallery Hero Showcase (512x512 packed polymer clay suitcase with soft framed mat)
+        const heroShadow = this.makeNode('HeroShadow', this.homeLayer, 540, 540).addComponent(Graphics);
+        heroShadow.node.setPosition(0, 178, 0);
+        heroShadow.fillColor = new Color(165, 142, 118, 52);
+        heroShadow.roundRect(-270, -270, 540, 540, 82);
+        heroShadow.fill();
+
+        const heroMat = this.makeNode('HeroMat', this.homeLayer, 532, 532).addComponent(Graphics);
+        heroMat.node.setPosition(0, 192, 0);
+        heroMat.fillColor = new Color(252, 248, 240, 255);
+        heroMat.roundRect(-266, -266, 532, 532, 80);
+        heroMat.fill();
+
+        const heroNode = this.makeNode('HeroArt', this.homeLayer, 504, 504);
+        heroNode.setPosition(0, 192, 0);
+        const heroSp = heroNode.addComponent(Sprite);
+        heroSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.loadSprite('textures/ui/home_hero', (sf) => {
+            if (heroSp.isValid) heroSp.spriteFrame = sf;
+        });
+
+        // Bold Game Title (generous lineHeight=84 so descenders like 'y'/'p' NEVER clip!)
+        const titleNode = this.makeNode('HomeTitle', this.homeLayer, 660, 96);
+        titleNode.setPosition(0, -124, 0);
+        this.homeTitleLabel = titleNode.addComponent(Label);
+        this.homeTitleLabel.string = I18n.t('title');
+        this.homeTitleLabel.fontSize = 62;
+        this.homeTitleLabel.lineHeight = 84;
+        this.homeTitleLabel.isBold = true;
+        this.homeTitleLabel.color = new Color(86, 66, 48, 255);
+
+        const themeNode = this.makeNode('HomeTheme', this.homeLayer, 560, 44);
+        themeNode.setPosition(0, -182, 0);
+        this.homeThemeLabel = themeNode.addComponent(Label);
+        this.homeThemeLabel.fontSize = 27;
+        this.homeThemeLabel.lineHeight = 36;
+        this.homeThemeLabel.color = new Color(152, 124, 98, 255);
+
+        // 6-Theme World Progress Dots (Travel, Bento, Fridge, Bakery, Vanity, Stationery)
+        this.homeThemeDots = [];
+        for (let i = 0; i < 6; i++) {
+            const dot = this.makeNode(`ThemeDot_${i}`, this.homeLayer, 26, 26).addComponent(Graphics);
+            dot.node.setPosition((i - 2.5) * 34, -226, 0);
+            this.homeThemeDots.push(dot);
+        }
+
+        // Big 9-Sliced Mint CTA: Play / Continue (zero stretched endcaps!)
+        const playBtn = this.createClayButton(this.homeLayer, 'HomePlayBtn', 0, -326, 372, 108, 'textures/ui/btn_mint', I18n.t('playContinue', { n: 1 }), 'textures/ui/icon_play', () => {
+            this.ensureBgmStarted();
+            this.homeLayer.active = false;
+            this.loadLevel(this.currentLevelIndex);
+        });
+        this.homePlayLabel = playBtn.getComponentInChildren(Label)!;
+
+        // Bottom clean row: Levels Grid + Settings
+        this.createClayIconButton(this.homeLayer, 'HomeLevelsBtn', -74, -456, 94, 'textures/ui/icon_grid', () => {
+            this.openLevelSelect();
+        });
+        this.createClayIconButton(this.homeLayer, 'HomeSettingsBtn', 74, -456, 94, 'textures/ui/icon_settings', () => {
+            this.openSettingsOverlay();
+        });
+    }
+
+    private showHomeScreen() {
+        this.timerRunning = false;
+        this.pauseLayer.active = false;
+        this.winLayer.active = false;
+        this.timeUpLayer.active = false;
+        this.levelSelectLayer.active = false;
+        this.settingsLayer.active = false;
+        this.privacyLayer.active = false;
+        this.homeLayer.active = true;
+        this.refreshHomeScreen();
+    }
+
+    private refreshHomeScreen() {
+        const curLv = LEVELS[Math.min(this.currentLevelIndex, LEVELS.length - 1)];
+        this.homeTitleLabel.string = I18n.t('title');
+        this.homePlayLabel.string = I18n.t('playContinue', { n: curLv.id });
+        this.homeStarsLabel.string = `${this.getTotalStars()} / ${LEVELS.length * 3}`;
+        this.homeThemeLabel.string = I18n.t(`theme_${curLv.theme}`);
+        this.homeTitleLabel.updateRenderData(true);
+        this.homePlayLabel.updateRenderData(true);
+        this.homeStarsLabel.updateRenderData(true);
+        this.homeThemeLabel.updateRenderData(true);
+
+        const themeColors: [number, number, number][] = [
+            [168, 212, 198], // travel mint
+            [228, 174, 134], // bento wood
+            [156, 196, 224], // fridge sky
+            [236, 172, 186], // bakery blush
+            [196, 174, 224], // vanity lavender
+            [164, 208, 188], // stationery sage
+        ];
+        const unlockedThemes = Math.min(6, Math.floor(this.maxUnlockedIndex / 5) + 1);
+        const curThemeIdx = Math.floor((curLv.id - 1) / 5) % 6;
+        this.homeThemeDots.forEach((g, idx) => {
+            g.clear();
+            const c = themeColors[idx];
+            const unlocked = idx < unlockedThemes;
+            const isCur = idx === curThemeIdx;
+            const r = isCur ? 10 : 7;
+            g.fillColor = unlocked ? new Color(c[0], c[1], c[2], 255) : new Color(218, 208, 194, 180);
+            g.circle(0, 0, r);
+            g.fill();
+            if (isCur) {
+                g.strokeColor = new Color(110, 84, 58, 220);
+                g.lineWidth = 2.5;
+                g.circle(0, 0, r + 3);
+                g.stroke();
+            }
+        });
+    }
+
+    private buildPauseOverlay() {
+        const dim = this.makeNode('Dim', this.pauseLayer, 3000, 3000).addComponent(Graphics);
+        dim.fillColor = new Color(56, 42, 32, 155);
+        dim.rect(-1500, -1500, 3000, 3000);
+        dim.fill();
+        this.pauseLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
+        this.pauseLayer.on(Node.EventType.TOUCH_START, () => {});
+
+        const card = this.makeNode('Card', this.pauseLayer, 500, 450);
+        const cardG = card.addComponent(Graphics);
+        cardG.fillColor = new Color(252, 247, 238, 255);
+        cardG.roundRect(-250, -225, 500, 450, 36);
+        cardG.fill();
+
+        const titleNode = this.makeNode('PauseTitle', card, 420, 68);
+        titleNode.setPosition(0, 146, 0);
+        this.pauseTitleLabel = titleNode.addComponent(Label);
+        this.pauseTitleLabel.string = I18n.t('pauseTitle');
+        this.pauseTitleLabel.fontSize = 42;
+        this.pauseTitleLabel.lineHeight = 56;
+        this.pauseTitleLabel.isBold = true;
+        this.pauseTitleLabel.color = new Color(92, 74, 58, 255);
+
+        const resumeBtn = this.createClayButton(card, 'ResumeBtn', 0, 46, 280, 96, 'textures/ui/btn_mint', I18n.t('resume'), 'textures/ui/icon_play', () => {
+            this.pauseLayer.active = false;
+            this.timerRunning = true;
+        });
+        this.pauseResumeLabel = resumeBtn.getComponentInChildren(Label)!;
+
+        const resetBtn = this.createClayButton(card, 'PauseResetBtn', 0, -64, 280, 92, 'textures/ui/btn_coral', I18n.t('reset'), 'textures/ui/icon_reset', () => {
+            this.pauseLayer.active = false;
+            this.loadLevel(this.currentLevelIndex);
+        });
+        this.pauseResetLabel = resetBtn.getComponentInChildren(Label)!;
+
+        const soundBtn = this.createClayIconButton(card, 'PauseSoundBtn', -66, -162, 82, 'textures/ui/icon_sound_on', () => {
+            this.toggleSound();
+        });
+        this.soundIconSprite = soundBtn.getChildByName('Icon')!.getComponent(Sprite)!;
+
+        this.createClayIconButton(card, 'PauseHomeBtn', 66, -162, 82, 'textures/ui/icon_home', () => {
+            this.showHomeScreen();
+        });
+    }
+
+    private openPauseOverlay() {
+        if (this.winLayer.active || this.timeUpLayer.active || this.homeLayer.active) return;
+        this.timerRunning = false;
+        this.activeDrag = null;
+        this.previewGraphics.clear();
+        this.pauseLayer.active = true;
+        this.pauseLayer.setScale(0.94, 0.94, 1);
+        tween(this.pauseLayer).to(0.14, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+    }
+
+    private buildSettingsOverlay() {
+        const dim = this.makeNode('Dim', this.settingsLayer, 3000, 3000).addComponent(Graphics);
+        dim.fillColor = new Color(56, 42, 32, 160);
+        dim.rect(-1500, -1500, 3000, 3000);
+        dim.fill();
+        this.settingsLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
+        this.settingsLayer.on(Node.EventType.TOUCH_START, () => {});
+
+        const card = this.makeNode('Card', this.settingsLayer, 520, 460);
+        const cardG = card.addComponent(Graphics);
+        cardG.fillColor = new Color(252, 247, 238, 255);
+        cardG.roundRect(-260, -230, 520, 460, 36);
+        cardG.fill();
+
+        const titleNode = this.makeNode('SettingsTitle', card, 380, 64);
+        titleNode.setPosition(0, 162, 0);
+        this.settingsTitleLabel = titleNode.addComponent(Label);
+        this.settingsTitleLabel.string = I18n.t('settingsTitle');
+        this.settingsTitleLabel.fontSize = 40;
+        this.settingsTitleLabel.lineHeight = 54;
+        this.settingsTitleLabel.isBold = true;
+        this.settingsTitleLabel.color = new Color(92, 74, 58, 255);
+
+        this.createClayIconButton(card, 'SettingsCloseBtn', 202, 164, 62, 'textures/ui/icon_close', () => {
+            this.settingsLayer.active = false;
+        });
+
+        const soundBtn = this.createClayButton(card, 'SetSoundBtn', 0, 60, 340, 88, 'textures/ui/btn_cream', I18n.t('soundOn'), 'textures/ui/icon_sound_on', () => {
+            this.toggleSound();
+            this.refreshSettingsLabels();
+        });
+        this.settingsSoundLabel = soundBtn.getComponentInChildren(Label)!;
+
+        const langBtn = this.createClayButton(card, 'SetLangBtn', 0, -44, 340, 88, 'textures/ui/btn_cream', I18n.t('langName'), '', () => {
+            I18n.cycleLang();
+            this.refreshAllLocalizedText();
+        });
+        this.settingsLangLabel = langBtn.getComponentInChildren(Label)!;
+
+        const privBtn = this.createClayButton(card, 'SetPrivacyBtn', 0, -148, 340, 88, 'textures/ui/btn_cream', I18n.t('privacyTitle'), 'textures/ui/icon_privacy', () => {
+            this.openPrivacyOverlay();
+        });
+        this.settingsPrivacyLabel = privBtn.getComponentInChildren(Label)!;
+    }
+
+    private buildPrivacyOverlay() {
+        const dim = this.makeNode('Dim', this.privacyLayer, 3000, 3000).addComponent(Graphics);
+        dim.fillColor = new Color(56, 42, 32, 175);
+        dim.rect(-1500, -1500, 3000, 3000);
+        dim.fill();
+        this.privacyLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
+        this.privacyLayer.on(Node.EventType.TOUCH_START, () => {});
+
+        const card = this.makeNode('Card', this.privacyLayer, 620, 860);
+        const cardG = card.addComponent(Graphics);
+        cardG.fillColor = new Color(252, 247, 238, 255);
+        cardG.roundRect(-310, -430, 620, 860, 38);
+        cardG.fill();
+
+        const shieldNode = this.makeNode('Shield', card, 48, 48);
+        shieldNode.setPosition(-126, 362, 0);
+        const shieldSp = shieldNode.addComponent(Sprite);
+        shieldSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.loadSprite('textures/ui/icon_privacy', (sf) => {
+            if (shieldSp.isValid) shieldSp.spriteFrame = sf;
+        });
+
+        const titleNode = this.makeNode('PrivacyTitle', card, 340, 64);
+        titleNode.setPosition(18, 362, 0);
+        this.privacyTitleLabel = titleNode.addComponent(Label);
+        this.privacyTitleLabel.string = I18n.t('privacyTitle');
+        this.privacyTitleLabel.fontSize = 38;
+        this.privacyTitleLabel.lineHeight = 52;
+        this.privacyTitleLabel.isBold = true;
+        this.privacyTitleLabel.color = new Color(92, 74, 58, 255);
+
+        this.createClayIconButton(card, 'PrivacyCloseBtn', 248, 364, 62, 'textures/ui/icon_close', () => {
+            this.privacyLayer.active = false;
+        });
+
+        // Clean recessed reading panel
+        const panel = this.makeNode('ReadingPanel', card, 540, 560);
+        panel.setPosition(0, 20, 0);
+        const pBg = panel.addComponent(Graphics);
+        pBg.fillColor = new Color(243, 235, 221, 255);
+        pBg.roundRect(-270, -280, 540, 560, 24);
+        pBg.fill();
+
+        const bodyNode = this.makeNode('PrivacyBody', panel, 488, 512);
+        this.privacyBodyLabel = bodyNode.addComponent(Label);
+        this.privacyBodyLabel.string = I18n.t('privacyBody');
+        this.privacyBodyLabel.fontSize = 23;
+        this.privacyBodyLabel.lineHeight = 33;
+        this.privacyBodyLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+        this.privacyBodyLabel.verticalAlign = Label.VerticalAlign.TOP;
+        this.privacyBodyLabel.enableWrapText = true;
+        this.privacyBodyLabel.overflow = Label.Overflow.SHRINK;
+        this.privacyBodyLabel.color = new Color(96, 76, 58, 255);
+
+        const okBtn = this.createClayButton(card, 'PrivacyOkBtn', 0, -342, 280, 92, 'textures/ui/btn_mint', I18n.t('gotIt'), '', () => {
+            this.privacyLayer.active = false;
+        });
+        this.privacyGotItLabel = okBtn.getComponentInChildren(Label)!;
+    }
+
+    private openPrivacyOverlay() {
+        this.privacyTitleLabel.string = I18n.t('privacyTitle');
+        this.privacyBodyLabel.string = I18n.t('privacyBody');
+        this.privacyGotItLabel.string = I18n.t('gotIt');
+        this.privacyTitleLabel.updateRenderData(true);
+        this.privacyBodyLabel.updateRenderData(true);
+        this.privacyGotItLabel.updateRenderData(true);
+        this.privacyLayer.active = true;
+        this.privacyLayer.setScale(0.94, 0.94, 1);
+        tween(this.privacyLayer).to(0.14, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+    }
+
+    private openSettingsOverlay() {
+        this.privacyLayer.active = false;
+        this.refreshSettingsLabels();
+        this.settingsLayer.active = true;
+    }
+
+    private refreshSettingsLabels() {
+        this.settingsTitleLabel.string = I18n.t('settingsTitle');
+        this.settingsSoundLabel.string = AudioService.muted ? I18n.t('soundOff') : I18n.t('soundOn');
+        this.settingsLangLabel.string = I18n.t('langName');
+        this.settingsPrivacyLabel.string = I18n.t('privacyTitle');
+        this.settingsTitleLabel.updateRenderData(true);
+        this.settingsSoundLabel.updateRenderData(true);
+        this.settingsLangLabel.updateRenderData(true);
+        this.settingsPrivacyLabel.updateRenderData(true);
+    }
+
+    private refreshAllLocalizedText() {
+        this.refreshSettingsLabels();
+        this.refreshHomeScreen();
+        this.refreshHud();
+        if (this.hintBtnLabel) {
+            this.hintBtnLabel.string = I18n.t('hint');
+            this.hintBtnLabel.updateRenderData(true);
+        }
+        if (this.pauseTitleLabel) {
+            this.pauseTitleLabel.string = I18n.t('pauseTitle');
+            this.pauseTitleLabel.updateRenderData(true);
+        }
+        if (this.pauseResumeLabel) {
+            this.pauseResumeLabel.string = I18n.t('resume');
+            this.pauseResumeLabel.updateRenderData(true);
+        }
+        if (this.pauseResetLabel) {
+            this.pauseResetLabel.string = I18n.t('reset');
+            this.pauseResetLabel.updateRenderData(true);
+        }
+        if (this.tipLabel) {
+            this.tipLabel.string = I18n.t('tapRotate');
+            this.tipLabel.updateRenderData(true);
+        }
+        if (this.privacyBodyLabel) {
+            this.privacyTitleLabel.string = I18n.t('privacyTitle');
+            this.privacyBodyLabel.string = I18n.t('privacyBody');
+            this.privacyGotItLabel.string = I18n.t('gotIt');
+            this.privacyTitleLabel.updateRenderData(true);
+            this.privacyBodyLabel.updateRenderData(true);
+            this.privacyGotItLabel.updateRenderData(true);
+        }
+    }
+
+    private buildWinOverlay() {
+        const dim = this.makeNode('Dim', this.winLayer, this.rootW, this.rootH).addComponent(Graphics);
+        dim.fillColor = new Color(56, 42, 32, 145);
+        dim.rect(-this.rootW / 2, -this.rootH / 2, this.rootW, this.rootH);
+        dim.fill();
+
+        const card = this.makeNode('Card', this.winLayer, 540, 390);
+        const cardG = card.addComponent(Graphics);
+        cardG.fillColor = new Color(252, 247, 238, 255);
+        cardG.roundRect(-270, -195, 540, 390, 36);
+        cardG.fill();
+
+        // Celebration clay stars (1-3 dynamic earned stars)
+        this.winStarNodes = [];
+        [-95, 0, 95].forEach((sx, i) => {
+            const starN = this.makeNode(`Star_${i}`, card, i === 1 ? 86 : 68, i === 1 ? 86 : 68);
+            starN.setPosition(sx, i === 1 ? 142 : 128, 0);
+            const sp = starN.addComponent(Sprite);
+            sp.sizeMode = Sprite.SizeMode.CUSTOM;
+            this.loadSprite('textures/ui/icon_star', (sf) => {
+                if (sp.isValid) sp.spriteFrame = sf;
+            });
+            this.winStarNodes.push(starN);
+        });
+
+        const titleNode = this.makeNode('WinTitle', card, 480, 74);
+        titleNode.setPosition(0, 48, 0);
+        this.winTitleLabel = titleNode.addComponent(Label);
+        this.winTitleLabel.string = I18n.t('clearTitle');
+        this.winTitleLabel.fontSize = 44;
+        this.winTitleLabel.isBold = true;
+        this.winTitleLabel.color = new Color(92, 74, 58, 255);
+
+        const themeHintNode = this.makeNode('WinThemeHint', card, 480, 40);
+        themeHintNode.setPosition(0, -10, 0);
+        this.winThemeHintLabel = themeHintNode.addComponent(Label);
+        this.winThemeHintLabel.fontSize = 23;
+        this.winThemeHintLabel.color = new Color(156, 126, 98, 255);
+
+        const nextBtn = this.createClayButton(card, 'NextBtn', 0, -96, 250, 102, 'textures/ui/btn_mint', I18n.t('nextLevel'), '', () => {
+            const next = (this.currentLevelIndex + 1) % LEVELS.length;
+            this.loadLevel(next);
+        });
+        this.nextBtnLabel = nextBtn.getComponentInChildren(Label)!;
+    }
+
+    private buildTimeUpOverlay() {
+        const dim = this.makeNode('Dim', this.timeUpLayer, this.rootW, this.rootH).addComponent(Graphics);
+        dim.fillColor = new Color(56, 42, 32, 155);
+        dim.rect(-this.rootW / 2, -this.rootH / 2, this.rootW, this.rootH);
+        dim.fill();
+
+        const card = this.makeNode('Card', this.timeUpLayer, 540, 360);
+        const cardG = card.addComponent(Graphics);
+        cardG.fillColor = new Color(252, 247, 238, 255);
+        cardG.roundRect(-270, -180, 540, 360, 36);
+        cardG.fill();
+
+        const titleNode = this.makeNode('TimeUpTitle', card, 460, 80);
+        titleNode.setPosition(0, 72, 0);
+        const titleLbl = titleNode.addComponent(Label);
+        titleLbl.string = I18n.t('timeUpTitle');
+        titleLbl.fontSize = 46;
+        titleLbl.isBold = true;
+        titleLbl.color = new Color(204, 96, 84, 255);
+
+        // Rewarded Video +30s Continue button (preserves current board AND protects win streak!)
+        this.createClayButton(card, 'AddTimeBtn', 0, -24, 250, 96, 'textures/ui/btn_coral', I18n.t('addTime'), 'textures/ui/icon_video', async () => {
+            const ok = await AdService.showRewardedVideo('revive_time');
+            if (!ok) {
+                Toast.show(I18n.t('adLoading'));
+                return;
+            }
+            this.usedReviveThisRun = true;
+            this.remainingTime = 30;
+            this.timeUpLayer.active = false;
+            this.timerRunning = true;
+            this.refreshTimerLabel();
+        });
+
+        // Reset button
+        this.createClayButton(card, 'RetryBtn', 0, -120, 190, 74, 'textures/ui/btn_cream', I18n.t('reset'), '', () => {
+            this.winStreak = 0;
+            this.saveProgress();
+            this.loadLevel(this.currentLevelIndex);
+        });
+    }
+
+    private buildLevelSelectOverlay() {
+        const dim = this.makeNode('Dim', this.levelSelectLayer, this.rootW, this.rootH).addComponent(Graphics);
+        dim.fillColor = new Color(56, 42, 32, 165);
+        dim.rect(-this.rootW / 2, -this.rootH / 2, this.rootW, this.rootH);
+        dim.fill();
+
+        const card = this.makeNode('Card', this.levelSelectLayer, 640, 780);
+        const cardG = card.addComponent(Graphics);
+        cardG.fillColor = new Color(252, 247, 238, 255);
+        cardG.roundRect(-320, -390, 640, 780, 36);
+        cardG.fill();
+
+        const titleNode = this.makeNode('Title', card, 400, 60);
+        titleNode.setPosition(0, 326, 0);
+        const tLbl = titleNode.addComponent(Label);
+        tLbl.string = I18n.t('selectLevel');
+        tLbl.fontSize = 38;
+        tLbl.isBold = true;
+        tLbl.color = new Color(92, 74, 58, 255);
+
+        this.createClayIconButton(card, 'CloseSelect', 265, 326, 62, 'textures/ui/icon_close', () => {
+            this.levelSelectLayer.active = false;
+            this.timerRunning = !this.winLayer.active && !this.timeUpLayer.active;
+        });
+
+        this.levelGridContainer = this.makeNode('LevelGrid', card, 560, 520);
+        this.levelGridContainer.setPosition(0, 12, 0);
+
+        // Prev / Next page controls (20 levels per page -> 5 pages for 100 levels)
+        this.createClayButton(card, 'PrevPage', -170, -315, 130, 66, 'textures/ui/btn_cream', '<', '', () => {
+            const totalPages = Math.max(1, Math.ceil(LEVELS.length / 20));
+            this.levelSelectPage = (this.levelSelectPage - 1 + totalPages) % totalPages;
+            this.renderLevelSelectPage();
+        });
+        const pageNode = this.makeNode('PageLabel', card, 160, 50);
+        pageNode.setPosition(0, -315, 0);
+        this.levelPageLabel = pageNode.addComponent(Label);
+        this.levelPageLabel.fontSize = 28;
+        this.levelPageLabel.isBold = true;
+        this.levelPageLabel.color = new Color(112, 92, 72, 255);
+        this.createClayButton(card, 'NextPage', 170, -315, 130, 66, 'textures/ui/btn_cream', '>', '', () => {
+            const totalPages = Math.max(1, Math.ceil(LEVELS.length / 20));
+            this.levelSelectPage = (this.levelSelectPage + 1) % totalPages;
+            this.renderLevelSelectPage();
+        });
+    }
+
+    private openLevelSelect() {
+        this.timerRunning = false;
+        this.levelSelectPage = Math.floor(this.currentLevelIndex / 20);
+        this.renderLevelSelectPage();
+        this.levelSelectLayer.active = true;
+    }
+
+    private renderLevelSelectPage() {
+        this.levelGridContainer.removeAllChildren();
+        const perPage = 20;
+        const totalPages = Math.max(1, Math.ceil(LEVELS.length / perPage));
+        const startIdx = this.levelSelectPage * perPage;
+        const endIdx = Math.min(LEVELS.length, startIdx + perPage);
+        this.levelPageLabel.string = `${startIdx + 1} - ${endIdx}`;
+
+        const cols = 4;
+        const cellW = 132;
+        const cellH = 100;
+        for (let idx = startIdx; idx < endIdx; idx++) {
+            const local = idx - startIdx;
+            const c = local % cols;
+            const r = Math.floor(local / cols);
+            const bx = -((cols - 1) * cellW) / 2 + c * cellW;
+            const by = 205 - r * cellH;
+            const isCur = idx === this.currentLevelIndex;
+            const isCleared = idx < this.maxUnlockedIndex;
+            const bgPath = isCur ? 'textures/ui/btn_coral' : isCleared ? 'textures/ui/btn_mint' : 'textures/ui/btn_cream';
+            this.createClayButton(this.levelGridContainer, `LvBtn_${idx}`, bx, by, 114, 72, bgPath, `${idx + 1}`, '', () => {
+                this.levelSelectLayer.active = false;
+                this.loadLevel(idx);
+            });
+        }
+    }
+
+    private createClayButton(
+        parent: Node,
+        name: string,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        bgSpritePath: string,
+        text: string,
+        iconPath: string,
+        onClick: () => void,
+    ): Node {
+        const btn = this.makeNode(name, parent, w, h);
+        btn.setPosition(x, y, 0);
+
+        // True aspect-preserving 3-slice pill: scale height uniformly to h so semicircular clay endcaps stay 100% round!
+        const bgNode = this.makeNode('Bg', btn, w, h);
+        const bgSp = bgNode.addComponent(Sprite);
+        bgSp.type = Sprite.Type.SLICED;
+        bgSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.loadSprite(bgSpritePath, (sf) => {
+            if (bgSp.isValid) {
+                const origH = sf.originalSize.height || 238;
+                const origW = sf.originalSize.width || 422;
+                const s = h / origH;
+                const cap = Math.round(origH * 0.48);
+                sf.insetLeft = Math.min(cap, Math.floor(origW * 0.42));
+                sf.insetRight = sf.insetLeft;
+                sf.insetTop = 0;
+                sf.insetBottom = 0;
+                bgNode.setScale(s, s, 1);
+                bgNode.getComponent(UITransform)!.setContentSize(Math.max(origW, w / s), origH);
+                bgSp.spriteFrame = sf;
+            }
+        });
+
+        if (iconPath) {
+            const iconNode = this.makeNode('Icon', btn, 36, 36);
+            iconNode.setPosition(-w * 0.30, 2, 0);
+            const iconSp = iconNode.addComponent(Sprite);
+            iconSp.sizeMode = Sprite.SizeMode.CUSTOM;
+            this.loadSprite(iconPath, (sf) => {
+                if (iconSp.isValid) iconSp.spriteFrame = sf;
+            });
+        }
+
+        const lblNode = this.makeNode('Label', btn, w - (iconPath ? 74 : 32), h);
+        lblNode.setPosition(iconPath ? 20 : 0, 2, 0);
+        const lbl = lblNode.addComponent(Label);
+        lbl.string = text;
+        lbl.fontSize = 26;
+        lbl.lineHeight = 36;
+        lbl.isBold = true;
+        // High-contrast chocolate-brown text on light cream clay buttons; crisp white on mint/coral!
+        lbl.color = bgSpritePath.includes('btn_cream')
+            ? new Color(92, 72, 54, 255)
+            : new Color(255, 255, 255, 255);
+
+        btn.on(Node.EventType.TOUCH_END, () => {
+            this.ensureBgmStarted();
+            tween(btn).to(0.06, { scale: new Vec3(0.92, 0.92, 1) }).to(0.09, { scale: new Vec3(1, 1, 1) }).start();
+            onClick();
+        });
+        return btn;
+    }
+
+    private createClayIconButton(parent: Node, name: string, x: number, y: number, size: number, iconPath: string, onClick: () => void): Node {
+        const btn = this.makeNode(name, parent, size, size);
+        btn.setPosition(x, y, 0);
+
+        const bgSp = btn.addComponent(Sprite);
+        bgSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.loadSprite('textures/ui/btn_circle', (sf) => {
+            if (bgSp.isValid) bgSp.spriteFrame = sf;
+        });
+
+        const iconNode = this.makeNode('Icon', btn, size * 0.56, size * 0.56);
+        const iconSp = iconNode.addComponent(Sprite);
+        iconSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.loadSprite(iconPath, (sf) => {
+            if (iconSp.isValid) iconSp.spriteFrame = sf;
+        });
+
+        btn.on(Node.EventType.TOUCH_END, () => {
+            this.ensureBgmStarted();
+            tween(btn).to(0.06, { scale: new Vec3(0.9, 0.9, 1) }).to(0.09, { scale: new Vec3(1, 1, 1) }).start();
+            onClick();
+        });
+        return btn;
+    }
+
+    private toggleSound() {
+        AudioService.muted = !AudioService.muted;
+        if (this.bgmSource) {
+            if (AudioService.muted) {
+                this.bgmSource.pause();
+            } else {
+                this.bgmSource.play();
+                this.bgmStarted = true;
+            }
+        }
+        const iconPath = AudioService.muted ? 'textures/ui/icon_sound_off' : 'textures/ui/icon_sound_on';
+        this.loadSprite(iconPath, (sf) => {
+            if (this.soundIconSprite?.isValid) this.soundIconSprite.spriteFrame = sf;
+        });
+    }
+
+    private loadLevel(index: number) {
+        this.currentLevelIndex = index;
+        this.saveProgress();
+        this.level = LEVELS[index];
+        AnalyticsService.logEvent('level_start', {
+            level_id: this.level.id,
+            theme: this.level.theme,
+        });
+        this.grid = new GridModel(this.level, ITEM_CATALOG);
+        this.winLayer.active = false;
+        this.timeUpLayer.active = false;
+        this.levelSelectLayer.active = false;
+        this.pauseLayer.active = false;
+        this.homeLayer.active = false;
+        this.settingsLayer.active = false;
+        this.remainingTime = this.level.timeLimit;
+        this.timerRunning = true;
+        this.usedReviveThisRun = false;
+        this.comboCount = 0;
+        this.lastSnapTime = 0;
+        this.activeDrag = null;
+        this.previewGraphics.clear();
+        this.piecesLayer.removeAllChildren();
+        this.dragLayer.removeAllChildren();
+        this.boardLayer.removeAllChildren();
+        this.pieceViews.clear();
+
+        // Compute grid pixel geometry inside the suitcase inner packing floor
+        const innerW = this.boardSize * this.level.innerRect.w;
+        const innerH = this.boardSize * this.level.innerRect.h;
+        this.cellSize = Math.min(innerW / this.level.cols, innerH / this.level.rows);
+
+        const totalGridW = this.cellSize * this.level.cols;
+        const totalGridH = this.cellSize * this.level.rows;
+        const innerCenterX = (this.level.innerRect.x + this.level.innerRect.w / 2 - 0.5) * this.boardSize;
+        const innerCenterY = this.boardCenterY + (0.5 - (this.level.innerRect.y + this.level.innerRect.h / 2)) * this.boardSize;
+
+        // Top-left corner of cell (0,0) in root coordinates (y goes down for grid rows)
+        this.gridOriginX = innerCenterX - totalGridW / 2;
+        this.gridOriginY = innerCenterY + totalGridH / 2;
+
+        // Load empty clay suitcase sprite
+        const boxNode = this.makeNode('ContainerSprite', this.boardLayer, this.boardSize, this.boardSize);
+        const boxSp = boxNode.addComponent(Sprite);
+        boxSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.loadSprite(this.level.containerSprite, (sf) => {
+            if (boxSp.isValid) boxSp.spriteFrame = sf;
+        });
+
+        this.drawSubtleGridGuide();
+        this.spawnFixedObstacles();
+        this.spawnPieces();
+        this.refreshHud();
+        this.refreshTimerLabel();
+    }
+
+    private drawSubtleGridGuide() {
+        const g = this.gridGuideGraphics;
+        g.clear();
+
+        // Collect cells already covered by decorative fixedItems so we only draw molded clay dividers on empty carved cutouts
+        const fixedCovered = new Set<string>();
+        for (const fix of this.level.fixedItems || []) {
+            const def = ITEM_CATALOG[fix.itemKey];
+            if (!def) continue;
+            for (const c of rotateCells(def.cells, fix.rot)) {
+                fixedCovered.add(`${fix.x + c.x},${fix.y + c.y}`);
+            }
+        }
+
+        const dividerPalette: Record<string, [number, number, number]> = {
+            travel: [226, 214, 196],
+            bento: [228, 214, 194],
+            fridge: [188, 212, 230],
+            bakery: [242, 208, 216],
+            vanity: [216, 202, 234],
+            stationery: [198, 224, 212],
+        };
+        const rgb = dividerPalette[this.level.theme] || [226, 214, 196];
+
+        for (let r = 0; r < this.level.rows; r++) {
+            for (let c = 0; c < this.level.cols; c++) {
+                const x = this.gridOriginX + c * this.cellSize;
+                const y = this.gridOriginY - (r + 1) * this.cellSize;
+                if (this.grid.isBlocked(c, r)) {
+                    if (!fixedCovered.has(`${c},${r}`)) {
+                        // Molded 3D polymer clay cutout divider (carves shaped boards organically without ugly X marks!)
+                        const pad = 4;
+                        g.fillColor = new Color(Math.max(0, rgb[0] - 28), Math.max(0, rgb[1] - 26), Math.max(0, rgb[2] - 24), 235);
+                        g.roundRect(x + pad, y + pad - 4, this.cellSize - pad * 2, this.cellSize - pad * 2, 12);
+                        g.fill();
+                        g.fillColor = new Color(rgb[0], rgb[1], rgb[2], 242);
+                        g.roundRect(x + pad, y + pad, this.cellSize - pad * 2, this.cellSize - pad * 2, 12);
+                        g.fill();
+                        g.strokeColor = new Color(255, 250, 244, 140);
+                        g.lineWidth = 2;
+                        g.roundRect(x + pad + 4, y + pad + 4, this.cellSize - (pad + 4) * 2, this.cellSize - (pad + 4) * 2, 9);
+                        g.stroke();
+                    }
+                    continue;
+                }
+                g.strokeColor = new Color(168, 146, 122, 42);
+                g.lineWidth = 2;
+                g.roundRect(x + 3, y + 3, this.cellSize - 6, this.cellSize - 6, 8);
+                g.stroke();
+            }
+        }
+    }
+
+    /** Render fixed unmovable clay items (strapped inside the suitcase) over blocked obstacle cells. */
+    private spawnFixedObstacles() {
+        for (const fix of this.level.fixedItems || []) {
+            const def = ITEM_CATALOG[fix.itemKey];
+            if (!def) continue;
+            const baseBounds = getCellsBounds(def.cells);
+            const pxW = baseBounds.w * this.cellSize;
+            const pxH = baseBounds.h * this.cellSize;
+
+            const fNode = this.makeNode(`Fixed_${fix.itemKey}`, this.piecesLayer, pxW, pxH);
+            fNode.setPosition(this.gridToWorldCenter(fix.itemKey, fix.x, fix.y, fix.rot));
+            fNode.angle = -fix.rot * 90;
+
+            // Warm clay tile backing
+            const tileNode = this.makeNode('TileBacking', fNode, pxW, pxH);
+            this.drawPolyominoTile(tileNode, def.cells, baseBounds.w, baseBounds.h, [224, 212, 198]);
+
+            // Fixed clay item sprite
+            const visW = pxW * 0.86;
+            const visH = pxH * 0.86;
+            const spNode = this.makeNode('Sprite', fNode, visW, visH);
+            const sp = spNode.addComponent(Sprite);
+            sp.sizeMode = Sprite.SizeMode.CUSTOM;
+            this.loadSprite(def.spritePath, (sf) => {
+                if (!sp.isValid) return;
+                const origW = sf.originalSize.width || visW;
+                const origH = sf.originalSize.height || visH;
+                const fit = Math.min(visW / origW, visH / origH);
+                spNode.getComponent(UITransform)!.setContentSize(origW * fit, origH * fit);
+                sp.spriteFrame = sf;
+            });
+
+            // Subtle cream luggage strap & brass clasp across the fixed item so player sees it's strapped down
+            const strap = this.makeNode('Strap', fNode, pxW, pxH).addComponent(Graphics);
+            strap.fillColor = new Color(214, 196, 172, 225);
+            strap.roundRect(-pxW * 0.44, -8, pxW * 0.88, 16, 6);
+            strap.fill();
+            strap.fillColor = new Color(184, 152, 108, 255);
+            strap.roundRect(-12, -11, 24, 22, 5);
+            strap.fill();
+        }
+    }
+
+    private spawnPieces() {
+        const count = this.level.pieces.length;
+        const cols = count <= 8 ? 4 : count <= 12 ? 5 : 6;
+        const rows = Math.ceil(count / cols);
+        const slotW = 660 / cols;
+        const slotH = 390 / Math.max(2, rows);
+
+        this.level.pieces.forEach((spec, idx) => {
+            const def = ITEM_CATALOG[spec.itemKey];
+            const col = idx % cols;
+            const row = Math.floor(idx / cols);
+            const homeX = -330 + slotW * (col + 0.5);
+            const homeY = -375 + (rows - 1 - row - (rows - 1) / 2) * slotH;
+
+            const baseBounds = getCellsBounds(def.cells);
+            const pxW = baseBounds.w * this.cellSize;
+            const pxH = baseBounds.h * this.cellSize;
+
+            const homeScale = Math.min((slotW - 22) / Math.max(pxW, pxH), (slotH - 18) / Math.max(pxW, pxH), 0.72);
+
+            const pNode = this.makeNode(`Piece_${spec.id}`, this.piecesLayer, pxW, pxH);
+            pNode.setPosition(homeX, homeY, 0);
+            pNode.setScale(homeScale, homeScale, 1);
+            pNode.angle = -spec.initialRot * 90;
+
+            // For individual items, draw connected pastel clay tile backing.
+            // For sculpted clay mini-tray blocks (hasBuiltInTray), the artwork itself IS the 3D clay tray!
+            if (!def.hasBuiltInTray) {
+                const tileNode = this.makeNode('TileBacking', pNode, pxW, pxH);
+                this.drawPolyominoTile(tileNode, def.cells, baseBounds.w, baseBounds.h, ITEM_TILE_COLORS[spec.itemKey] || [242, 234, 220], !!spec.lockedRot);
+            }
+
+            // Soft dynamic lift shadow + full-coverage sculpted clay sprite (fit-contain, zero distortion)
+            const inset = def.hasBuiltInTray ? 0.97 : 0.9;
+            const visW = pxW * inset;
+            const visH = pxH * inset;
+            const shadowNode = this.makeNode('Shadow', pNode, visW, visH);
+            shadowNode.setPosition(4, -6, 0);
+            const shadowSp = shadowNode.addComponent(Sprite);
+            shadowSp.sizeMode = Sprite.SizeMode.CUSTOM;
+            shadowSp.color = new Color(65, 48, 34, 58);
+            const shadowOp = shadowNode.addComponent(UIOpacity);
+            shadowOp.opacity = 55;
+
+            const spNode = this.makeNode('Sprite', pNode, visW, visH);
+
+            // If rotation is locked, mount our polymer clay padlock Sprite cleanly centered in cell[0]
+            if (spec.lockedRot && def.cells.length > 0) {
+                const c0 = def.cells[0];
+                const lx = -(baseBounds.w * this.cellSize) / 2 + (c0.x + 0.5) * this.cellSize;
+                const ly = (baseBounds.h * this.cellSize) / 2 - (c0.y + 0.5) * this.cellSize;
+                const badgeSize = Math.max(34, Math.min(44, this.cellSize * 0.48));
+                const lockNode = this.makeNode('LockBadge', pNode, badgeSize, badgeSize);
+                lockNode.setPosition(lx, ly, 0);
+                // Counter-rotate so the clay padlock always stays upright!
+                lockNode.angle = spec.initialRot * 90;
+                const lockSp = lockNode.addComponent(Sprite);
+                lockSp.sizeMode = Sprite.SizeMode.CUSTOM;
+                this.loadSprite('textures/ui/icon_lock', (sf) => {
+                    if (lockSp.isValid) lockSp.spriteFrame = sf;
+                });
+            }
+            const sp = spNode.addComponent(Sprite);
+            sp.sizeMode = Sprite.SizeMode.CUSTOM;
+
+            this.loadSprite(def.spritePath, (sf) => {
+                if (sp.isValid) {
+                    const origW = sf.originalSize.width || visW;
+                    const origH = sf.originalSize.height || visH;
+                    const fit = Math.min(visW / origW, visH / origH);
+                    const fw = origW * fit;
+                    const fh = origH * fit;
+                    spNode.getComponent(UITransform)!.setContentSize(fw, fh);
+                    shadowNode.getComponent(UITransform)!.setContentSize(fw, fh);
+                    sp.spriteFrame = sf;
+                    shadowSp.spriteFrame = sf;
+                }
+            });
+
+            const pv: PieceView = {
+                spec,
+                node: pNode,
+                spriteNode: spNode,
+                shadowNode,
+                rot: spec.initialRot,
+                homePos: new Vec3(homeX, homeY, 0),
+                homeScale,
+                isPlaced: false,
+            };
+            this.pieceViews.set(spec.id, pv);
+            this.bindPieceEvents(pv);
+        });
+    }
+
+    private drawPolyominoTile(tileNode: Node, cells: { x: number; y: number }[], bw: number, bh: number, rgb: [number, number, number], lockedRot = false) {
+        const g = tileNode.addComponent(Graphics);
+        const cs = this.cellSize;
+        const ox = -(bw * cs) / 2;
+        const oy = (bh * cs) / 2;
+        const pad = 4;
+        const rad = 14;
+        const cellSet = new Set(cells.map(c => `${c.x},${c.y}`));
+
+        const drawConnected = (offsetY: number, color: Color) => {
+            g.fillColor = color;
+            for (const c of cells) {
+                const x = ox + c.x * cs;
+                const y = oy - (c.y + 1) * cs + offsetY;
+                g.roundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, rad);
+                g.fill();
+                // Bridge right neighbor into one cohesive clay piece
+                if (cellSet.has(`${c.x + 1},${c.y}`)) {
+                    g.rect(x + cs - pad - rad, y + pad, (pad + rad) * 2, cs - pad * 2);
+                    g.fill();
+                }
+                // Bridge bottom neighbor into one cohesive clay piece
+                if (cellSet.has(`${c.x},${c.y + 1}`)) {
+                    g.rect(x + pad, y - pad - rad, cs - pad * 2, (pad + rad) * 2);
+                    g.fill();
+                }
+            }
+        };
+
+        // 1. Subtle 3D polymer clay bevel thickness underneath
+        const rimColor = new Color(Math.max(0, rgb[0] - 28), Math.max(0, rgb[1] - 26), Math.max(0, rgb[2] - 24), 245);
+        drawConnected(-5, rimColor);
+
+        // 2. Main soft pastel clay tile top surface
+        const topColor = new Color(rgb[0], rgb[1], rgb[2], 242);
+        drawConnected(0, topColor);
+
+        // 3. Subtle cell subdivision insets so player reads exact grid units instantly
+        g.strokeColor = lockedRot
+            ? new Color(188, 128, 72, 185)
+            : new Color(Math.max(0, rgb[0] - 22), Math.max(0, rgb[1] - 20), Math.max(0, rgb[2] - 18), 95);
+        g.lineWidth = lockedRot ? 3 : 2;
+        for (const c of cells) {
+            const x = ox + c.x * cs;
+            const y = oy - (c.y + 1) * cs;
+            g.roundRect(x + pad + 4, y + pad + 4, cs - (pad + 4) * 2, cs - (pad + 4) * 2, rad - 3);
+            g.stroke();
+        }
+    }
+
+    /** Brief floating pill toast near a tapped locked piece so players immediately know why it won't rotate. */
+    private showMiniToast(text: string, pos: Vec3) {
+        const toast = this.makeNode('MiniToast', this.dragLayer, 230, 44);
+        const clampedX = Math.max(-230, Math.min(230, pos.x));
+        toast.setPosition(clampedX, pos.y + 72, 0);
+        const bg = toast.addComponent(Graphics);
+        bg.fillColor = new Color(82, 58, 38, 230);
+        bg.roundRect(-115, -22, 230, 44, 22);
+        bg.fill();
+        const lblNode = this.makeNode('Lbl', toast, 220, 40);
+        const lbl = lblNode.addComponent(Label);
+        lbl.string = text;
+        lbl.fontSize = 21;
+        lbl.isBold = true;
+        lbl.color = new Color(255, 246, 230, 255);
+        const op = toast.addComponent(UIOpacity);
+        op.opacity = 255;
+        tween(toast)
+            .by(0.85, { position: new Vec3(0, 26, 0) }, { easing: 'quadOut' })
+            .call(() => toast.destroy())
+            .start();
+        tween(op).delay(0.45).to(0.4, { opacity: 0 }).start();
+    }
+
+    private bindPieceEvents(pv: PieceView) {
+        pv.node.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
+            if (this.winLayer.active || this.timeUpLayer.active || this.pauseLayer.active || this.homeLayer.active || this.settingsLayer.active) return;
+            const prevState = this.grid.getPlaced(pv.spec.id);
+            if (prevState?.lockedByHint) return;
+
+            AudioService.playPickup();
+            this.ensureBgmStarted();
+            const wasPlaced = !!prevState;
+            const prevGridX = prevState ? prevState.x : -1;
+            const prevGridY = prevState ? prevState.y : -1;
+            const prevRot = pv.rot;
+
+            if (wasPlaced) {
+                this.grid.remove(pv.spec.id);
+                pv.isPlaced = false;
+                this.refreshHud();
+            }
+
+            pv.node.parent = this.dragLayer;
+            const shadowOp = pv.shadowNode.getComponent(UIOpacity);
+            if (shadowOp) shadowOp.opacity = 160;
+            tween(pv.node).to(0.08, { scale: new Vec3(1.07, 1.07, 1) }).start();
+
+            this.activeDrag = {
+                pv,
+                startWorld: e.getUILocation().clone(),
+                startNodePos: pv.node.position.clone(),
+                moved: false,
+                wasPlaced,
+                prevGridX,
+                prevGridY,
+                prevRot,
+            };
+        });
+
+        pv.node.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
+            if (!this.activeDrag || this.activeDrag.pv !== pv) return;
+            const cur = e.getUILocation();
+            const dx = cur.x - this.activeDrag.startWorld.x;
+            const dy = cur.y - this.activeDrag.startWorld.y;
+            if (Math.hypot(dx, dy) > 12) this.activeDrag.moved = true;
+
+            if (this.activeDrag.moved) {
+                const liftOffsetY = 65;
+                pv.node.setPosition(
+                    this.activeDrag.startNodePos.x + dx,
+                    this.activeDrag.startNodePos.y + dy + liftOffsetY,
+                    0
+                );
+                this.updateSnapPreview(pv);
+            }
+        });
+
+        const finishTouch = () => {
+            if (!this.activeDrag || this.activeDrag.pv !== pv) return;
+            const drag = this.activeDrag;
+            this.activeDrag = null;
+            this.previewGraphics.clear();
+
+            const shadowOp = pv.shadowNode.getComponent(UIOpacity);
+            if (shadowOp) shadowOp.opacity = 55;
+
+            // Tap without dragging -> rotate 90° clockwise (unless rotation is locked!)
+            if (!drag.moved) {
+                if (pv.spec.lockedRot) {
+                    AudioService.playReject();
+                    const curPos = drag.wasPlaced ? this.gridToWorldCenter(pv.spec.itemKey, drag.prevGridX, drag.prevGridY, pv.rot) : pv.homePos;
+                    if (drag.wasPlaced) {
+                        this.grid.place(pv.spec.id, pv.spec.itemKey, drag.prevGridX, drag.prevGridY, pv.rot);
+                        pv.isPlaced = true;
+                    }
+                    pv.node.parent = this.piecesLayer;
+                    const targetScale = drag.wasPlaced ? 1.0 : pv.homeScale;
+                    tween(pv.node)
+                        .to(0.04, { position: new Vec3(curPos.x - 6, curPos.y, 0), scale: new Vec3(targetScale, targetScale, 1) })
+                        .to(0.05, { position: new Vec3(curPos.x + 6, curPos.y, 0) })
+                        .to(0.04, { position: curPos })
+                        .start();
+                    this.showMiniToast(I18n.t('lockedNoRotate'), curPos);
+                    this.refreshHud();
+                    return;
+                }
+                AudioService.playRotate();
+                const nextRot = (pv.rot + 1) % 4;
+                if (drag.wasPlaced) {
+                    // Try rotating in place; if blocked, return to tray rotated
+                    pv.rot = nextRot;
+                    if (this.grid.place(pv.spec.id, pv.spec.itemKey, drag.prevGridX, drag.prevGridY, nextRot)) {
+                        this.snapPieceToGrid(pv, drag.prevGridX, drag.prevGridY, nextRot);
+                    } else {
+                        this.returnPieceHome(pv);
+                    }
+                } else {
+                    pv.rot = nextRot;
+                    pv.node.parent = this.piecesLayer;
+                    tween(pv.node)
+                        .to(0.11, { angle: -pv.rot * 90, scale: new Vec3(pv.homeScale, pv.homeScale, 1) }, { easing: 'backOut' })
+                        .start();
+                }
+                this.refreshHud();
+                return;
+            }
+
+            // Drag release -> attempt magnetic snap
+            const candidate = this.worldPosToGrid(pv, pv.node.position);
+            if (candidate && this.grid.place(pv.spec.id, pv.spec.itemKey, candidate.gx, candidate.gy, pv.rot)) {
+                const nowMs = Date.now();
+                this.comboCount = nowMs - this.lastSnapTime <= 2800 ? this.comboCount + 1 : 0;
+                this.lastSnapTime = nowMs;
+                const def = ITEM_CATALOG[pv.spec.itemKey];
+                AudioService.playSnap(def.material, this.comboCount);
+                this.snapPieceToGrid(pv, candidate.gx, candidate.gy, pv.rot);
+                this.refreshHud();
+                this.checkWin();
+            } else {
+                AudioService.playReject();
+                this.returnPieceHome(pv);
+                this.refreshHud();
+            }
+        };
+
+        pv.node.on(Node.EventType.TOUCH_END, finishTouch);
+        pv.node.on(Node.EventType.TOUCH_CANCEL, finishTouch);
+    }
+
+    private worldPosToGrid(pv: PieceView, pos: Vec3): { gx: number; gy: number } | null {
+        const def = ITEM_CATALOG[pv.spec.itemKey];
+        const rotCells = rotateCells(def.cells, pv.rot);
+        const bounds = getCellsBounds(rotCells);
+        const pieceW = bounds.w * this.cellSize;
+        const pieceH = bounds.h * this.cellSize;
+
+        const topLeftX = pos.x - pieceW / 2;
+        const topLeftY = pos.y + pieceH / 2;
+
+        const gx = Math.round((topLeftX - this.gridOriginX) / this.cellSize);
+        const gy = Math.round((this.gridOriginY - topLeftY) / this.cellSize);
+
+        // Allow slight margin near board; reject far outside
+        if (gx < -1 || gy < -1 || gx > this.level.cols || gy > this.level.rows) return null;
+        return { gx, gy };
+    }
+
+    private updateSnapPreview(pv: PieceView) {
+        const g = this.previewGraphics;
+        g.clear();
+        const cand = this.worldPosToGrid(pv, pv.node.position);
+        if (!cand) return;
+
+        const def = ITEM_CATALOG[pv.spec.itemKey];
+        const cells = rotateCells(def.cells, pv.rot);
+        const ok = this.grid.canPlace(pv.spec.id, pv.spec.itemKey, cand.gx, cand.gy, pv.rot);
+        g.fillColor = ok ? new Color(110, 206, 146, 120) : new Color(235, 112, 102, 120);
+
+        for (const c of cells) {
+            const tx = cand.gx + c.x;
+            const ty = cand.gy + c.y;
+            if (tx < 0 || tx >= this.level.cols || ty < 0 || ty >= this.level.rows) continue;
+            const px = this.gridOriginX + tx * this.cellSize;
+            const py = this.gridOriginY - (ty + 1) * this.cellSize;
+            g.roundRect(px + 4, py + 4, this.cellSize - 8, this.cellSize - 8, 10);
+            g.fill();
+        }
+    }
+
+    private gridToWorldCenter(itemKey: string, gx: number, gy: number, rot: number): Vec3 {
+        const def = ITEM_CATALOG[itemKey];
+        const bounds = getCellsBounds(rotateCells(def.cells, rot));
+        const cx = this.gridOriginX + (gx + bounds.w / 2) * this.cellSize;
+        const cy = this.gridOriginY - (gy + bounds.h / 2) * this.cellSize;
+        return new Vec3(cx, cy, 0);
+    }
+
+    private snapPieceToGrid(pv: PieceView, gx: number, gy: number, rot: number) {
+        pv.isPlaced = true;
+        pv.rot = rot;
+        pv.node.parent = this.piecesLayer;
+        const target = this.gridToWorldCenter(pv.spec.itemKey, gx, gy, rot);
+        tween(pv.node)
+            .to(0.1, { position: target, angle: -rot * 90, scale: new Vec3(1.06, 1.06, 1) })
+            .to(0.09, { scale: new Vec3(1.0, 1.0, 1) }, { easing: 'backOut' })
+            .start();
+    }
+
+    private returnPieceHome(pv: PieceView) {
+        pv.isPlaced = false;
+        pv.node.parent = this.piecesLayer;
+        tween(pv.node)
+            .to(0.16, {
+                position: pv.homePos,
+                angle: -pv.rot * 90,
+                scale: new Vec3(pv.homeScale, pv.homeScale, 1),
+            }, { easing: 'quadOut' })
+            .start();
+    }
+
+    private async onHintClick() {
+        if (this.winLayer.active || this.timeUpLayer.active) return;
+        const candidate = this.grid.pickHintPiece(this.level.pieces);
+        if (!candidate) return;
+
+        const rewarded = await AdService.showRewardedVideo('hint_pack');
+        if (!rewarded) return;
+
+        const evicted = this.grid.applyHint(candidate);
+        for (const evId of evicted) {
+            const evPv = this.pieceViews.get(evId);
+            if (evPv) this.returnPieceHome(evPv);
+        }
+
+        const pv = this.pieceViews.get(candidate.id);
+        if (pv) {
+            AudioService.playSnap(ITEM_CATALOG[candidate.itemKey].material);
+            this.snapPieceToGrid(pv, candidate.solution.x, candidate.solution.y, candidate.solution.rot);
+        }
+        this.refreshHud();
+        this.checkWin();
+    }
+
+    private refreshHud() {
+        this.levelLabel.string = I18n.t('level', { n: this.level.id });
+        this.progressLabel.string = `${this.grid.getPlacedCount()} / ${this.level.pieces.length}`;
+        if (this.streakLabel) {
+            this.streakLabel.string = this.winStreak >= 2 ? `🔥 ${this.winStreak}` : '';
+        }
+    }
+
+    private refreshTimerLabel() {
+        const sec = Math.ceil(this.remainingTime);
+        this.timerLabel.string = `${sec}s`;
+        this.timerLabel.color = sec <= 10 ? new Color(214, 86, 76, 255) : new Color(112, 92, 72, 255);
+    }
+
+    private onTimeUp() {
+        AnalyticsService.logEvent('level_fail', {
+            level_id: this.level.id,
+            theme: this.level.theme,
+            placed: this.grid.placedCount,
+            total: this.level.pieces.length,
+        });
+        AudioService.playReject();
+        this.activeDrag = null;
+        this.previewGraphics.clear();
+        this.timeUpLayer.active = true;
+        this.timeUpLayer.setScale(0.92, 0.92, 1);
+        tween(this.timeUpLayer).to(0.18, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+    }
+
+    private checkWin() {
+        if (!this.grid.isComplete(this.level.pieces.length)) return;
+        this.timerRunning = false;
+        this.winStreak++;
+        const ratio = this.remainingTime / Math.max(1, this.level.timeLimit);
+        const earnedStars = this.usedReviveThisRun ? 1 : ratio >= 0.4 ? 3 : ratio >= 0.15 ? 2 : 1;
+        this.levelStars[this.level.id] = Math.max(this.levelStars[this.level.id] || 0, earnedStars);
+
+        if (this.currentLevelIndex + 1 > this.maxUnlockedIndex && this.currentLevelIndex + 1 < LEVELS.length) {
+            this.maxUnlockedIndex = this.currentLevelIndex + 1;
+        }
+        this.saveProgress();
+        AnalyticsService.logEvent('level_complete', {
+            level_id: this.level.id,
+            theme: this.level.theme,
+            stars: earnedStars,
+            duration_sec: Math.round(Math.max(0, this.level.timeLimit - this.remainingTime)),
+        });
+        this.refreshHud();
+        AudioService.playWin();
+
+        // Staggered left-to-right Q-bounce celebration wave across all packed pieces!
+        const placedList = Array.from(this.pieceViews.values()).sort((a, b) => a.node.position.x - b.node.position.x);
+        placedList.forEach((pv, idx) => {
+            this.scheduleOnce(() => {
+                if (!pv.node.isValid) return;
+                tween(pv.node)
+                    .to(0.08, { scale: new Vec3(1.09, 1.09, 1) })
+                    .to(0.11, { scale: new Vec3(1.0, 1.0, 1) }, { easing: 'backOut' })
+                    .start();
+            }, idx * 0.035);
+        });
+
+        // Theme teaser text ("N more to unlock: Bento Box")
+        const curBlockEnd = Math.ceil(this.level.id / 5) * 5;
+        const leftInBlock = curBlockEnd - this.level.id;
+        const nextBlockLv = LEVELS[curBlockEnd];
+        if (nextBlockLv) {
+            const nextThemeName = I18n.t(`theme_${nextBlockLv.theme}`);
+            this.winThemeHintLabel.string =
+                leftInBlock === 0
+                    ? I18n.t('newThemeNext', { theme: nextThemeName })
+                    : I18n.t('nextThemeIn', { n: leftInBlock, theme: nextThemeName });
+        } else {
+            this.winThemeHintLabel.string = '';
+        }
+
+        this.nextBtnLabel.string = this.currentLevelIndex >= LEVELS.length - 1 ? I18n.t('replayAll') : I18n.t('nextLevel');
+        this.scheduleOnce(() => {
+            this.winLayer.active = true;
+            this.winTitleLabel.string = I18n.t('clearTitle');
+            this.winTitleLabel.updateRenderData(true);
+            this.winThemeHintLabel.updateRenderData(true);
+            this.nextBtnLabel.updateRenderData(true);
+            this.winLayer.setScale(0.92, 0.92, 1);
+            tween(this.winLayer).to(0.18, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+            // Pop earned clay stars one by one; dim unearned stars
+            this.winStarNodes.forEach((sn, idx) => {
+                const sp = sn.getComponent(Sprite);
+                const earned = idx < earnedStars;
+                if (sp) sp.color = earned ? new Color(255, 255, 255, 255) : new Color(180, 168, 152, 110);
+                sn.setScale(0.2, 0.2, 1);
+                tween(sn)
+                    .delay(0.08 + idx * 0.11)
+                    .to(0.18, { scale: new Vec3(earned ? 1.05 : 0.85, earned ? 1.05 : 0.85, 1) }, { easing: 'backOut' })
+                    .to(0.08, { scale: new Vec3(earned ? 1 : 0.85, earned ? 1 : 0.85, 1) })
+                    .start();
+            });
+        }, 0.36);
+    }
+}

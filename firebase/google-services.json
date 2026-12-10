@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "843319011679",
+    "project_id": "claypack-game",
+    "storage_bucket": "claypack-game.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:843319011679:android:7be832aa39e7d40a3aeeea",
+        "android_client_info": {
+          "package_name": "tech.zhongbei.claypack"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA0KXE340MvyeeOsv3UUrTlPjcjj2TO860"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

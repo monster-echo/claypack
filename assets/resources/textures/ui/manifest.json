@@ -1,0 +1,92 @@
+[
+  {
+    "name": "btn_mint",
+    "file": "btn_mint.png",
+    "width": 426,
+    "height": 243
+  },
+  {
+    "name": "btn_coral",
+    "file": "btn_coral.png",
+    "width": 436,
+    "height": 253
+  },
+  {
+    "name": "btn_cream",
+    "file": "btn_cream.png",
+    "width": 426,
+    "height": 248
+  },
+  {
+    "name": "btn_circle",
+    "file": "btn_circle.png",
+    "width": 365,
+    "height": 374
+  },
+  {
+    "name": "icon_hint",
+    "file": "icon_hint.png",
+    "width": 236,
+    "height": 362
+  },
+  {
+    "name": "icon_video",
+    "file": "icon_video.png",
+    "width": 241,
+    "height": 278
+  },
+  {
+    "name": "icon_reset",
+    "file": "icon_reset.png",
+    "width": 315,
+    "height": 338
+  },
+  {
+    "name": "icon_rotate",
+    "file": "icon_rotate.png",
+    "width": 308,
+    "height": 308
+  },
+  {
+    "name": "icon_sound_on",
+    "file": "icon_sound_on.png",
+    "width": 224,
+    "height": 278
+  },
+  {
+    "name": "icon_sound_off",
+    "file": "icon_sound_off.png",
+    "width": 76,
+    "height": 168
+  },
+  {
+    "name": "icon_star",
+    "file": "icon_star.png",
+    "width": 96,
+    "height": 247
+  },
+  {
+    "name": "icon_close",
+    "file": "icon_close.png",
+    "width": 224,
+    "height": 284
+  },
+  {
+    "name": "item_13",
+    "file": "item_13.png",
+    "width": 130,
+    "height": 124
+  },
+  {
+    "name": "item_14",
+    "file": "item_14.png",
+    "width": 348,
+    "height": 336
+  },
+  {
+    "name": "item_15",
+    "file": "item_15.png",
+    "width": 292,
+    "height": 290
+  }
+]

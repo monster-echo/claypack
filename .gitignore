@@ -1,0 +1,34 @@
+# Cocos Creator generated & local caches
+/build/
+/build-ios-native/
+/build-android/
+/export/
+/dist/
+/library/
+/local/
+/temp/
+/.tmp/
+/profiles/
+
+# Secrets & signing material (NEVER commit to a public repo!)
+release.env
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+*service-account*.json
+*publisher-key*.json
+firebase-debug.log
+
+# Large marketing outputs (keep app_icon_1024.png, ignore bulk store screenshots & videos)
+/store_assets/en/
+/store_assets/zh/
+/store_assets/banners/
+/store_assets/video/
+
+# OS & Editor
+.DS_Store
+__pycache__/
+*.pyc
+node_modules/
