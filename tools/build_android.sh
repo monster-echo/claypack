@@ -401,13 +401,13 @@ if ! grep -q 'android:name="com.android.vending.BILLING" tools:node="remove"' "$
 	echo "manifest: BILLING force-removed (tools:node=remove)"
 fi
 
-# Same for the advertising ID: the Play Console data-safety declaration says
-# the app does not use it, and that web form is not updated in this release.
-# Removing AD_ID means AdMob serves non-personalized ads on Android 13+.
-if ! grep -q 'com.google.android.gms.permission.AD_ID" tools:node="remove"' "$MAIN_MANIFEST"; then
-	sed -i.bak 's|<application|    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />\n    <application|' \
+# ClayPack uses AdMob rewarded video and declares Advertising ID in Play Console.
+# Explicitly include AD_ID so Android 13+ (API 33+) delivers full AdMob eCPM
+# and satisfies Play Console's Advertising ID declaration.
+if ! grep -q 'com.google.android.gms.permission.AD_ID' "$MAIN_MANIFEST"; then
+	sed -i.bak 's|<application|    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />\n    <application|' \
 		"$MAIN_MANIFEST" && rm -f "$MAIN_MANIFEST.bak"
-	echo "manifest: AD_ID force-removed (tools:node=remove)"
+	echo "manifest: AD_ID permission added"
 fi
 
 GRADLE="$PROJ_DIR/gradlew"
