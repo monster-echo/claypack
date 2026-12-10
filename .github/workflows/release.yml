@@ -358,6 +358,14 @@ jobs:
             --file "dist/claypack-$VERSION+$BUILD.ipa" \
             --apiKey "$APPSTORE_KEY_ID" --apiIssuer "$APPSTORE_ISSUER" --output-format json
 
+      - name: Attach What's New to the App Store version
+        if: ${{ !inputs.dry_run }}
+        continue-on-error: true
+        run: |
+          python3 -m pip install --quiet --break-system-packages 'PyJWT[crypto]' \
+            || python3 -m pip install --quiet --user 'PyJWT[crypto]'
+          python3 tools/asc_set_whatsnew.py --version "$VERSION"
+
       - name: Verify Apple build processing
         if: ${{ !inputs.dry_run }}
         run: |
