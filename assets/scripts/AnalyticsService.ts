@@ -13,7 +13,7 @@ export class AnalyticsService {
                 native.reflection.callStaticMethod('AdMobBridge', 'logAnalyticsEvent:paramsJson:', eventName, payload);
             } else if (sys.os === sys.OS.ANDROID) {
                 native.reflection.callStaticMethod(
-                    'com/cocos/game/AdMobBridge',
+                    'com/claypack/bridge/AdMobBridge',
                     'logAnalyticsEvent',
                     '(Ljava/lang/String;Ljava/lang/String;)V',
                     eventName,

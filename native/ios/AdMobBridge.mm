@@ -19,6 +19,8 @@ static const NSTimeInterval kInterstitialCooldownSec = 60.0;
 @interface AdMobBridge : NSObject <GADFullScreenContentDelegate>
 + (instancetype)shared;
 + (void)preloadAds;
++ (void)showRewardedAd:(NSString *)placement;
++ (void)logAnalyticsEvent:(NSString *)eventName paramsJson:(NSString *)paramsJson;
 + (void)showRewardedAd:(NSString *)placement callback:(NSString *)cbName;
 + (void)showInterstitialAd:(NSString *)placement;
 + (void)setBannerVisible:(NSString *)visibleFlag;
@@ -188,6 +190,14 @@ static const NSTimeInterval kInterstitialCooldownSec = 60.0;
 + (BOOL)isPrivacyOptionsRequired {
     return UMPConsentInformation.sharedInstance.privacyOptionsRequirementStatus ==
         UMPPrivacyOptionsRequirementStatusRequired;
+}
+
++ (void)showRewardedAd:(NSString *)placement {
+    [self showRewardedAd:placement callback:@"__northendOnRewardedAdResult"];
+}
+
++ (void)logAnalyticsEvent:(NSString *)eventName paramsJson:(NSString *)paramsJson {
+    NSLog(@"[ClayPackAnalytics] %@ %@", eventName, paramsJson ?: @"{}");
 }
 
 + (void)showRewardedAd:(NSString *)placement callback:(NSString *)cbName {

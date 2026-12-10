@@ -24,7 +24,7 @@ export class AdService {
             androidAdUnitId: ADMOB_CONFIG.androidRewardedUnitId,
             wxAdUnitId: ADMOB_CONFIG.wxRewardedUnitId,
             iosBridgeClass: 'AdMobBridge',
-            androidBridgeClass: 'com/cocos/game/AdMobBridge',
+            androidBridgeClass: 'com/claypack/bridge/AdMobBridge',
             timeoutMs: 25000,
             webMockGrantReward: true,
         });

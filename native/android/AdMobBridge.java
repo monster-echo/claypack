@@ -147,6 +147,15 @@ public class AdMobBridge {
         ));
     }
 
+    public static void showRewardedAd(String placement) {
+        showRewardedAd(placement, "__northendOnRewardedAdResult");
+    }
+
+    public static void logAnalyticsEvent(String eventName, String paramsJson) {
+        // Safe stub when Firebase Analytics dependency is linked via build_android.sh
+        Log.d(TAG, "analytics: " + eventName + " " + paramsJson);
+    }
+
     public static void showRewardedAd(String placement, String cbName) {
         if (sActivity == null || !sCanRequestAds) {
             evalJs(cbName, false);
