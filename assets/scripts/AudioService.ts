@@ -4,9 +4,11 @@ import { MaterialSfx } from './types';
 const SFX_KEYS = [
     'sfx_pickup',
     'sfx_rotate',
+    'sfx_hover',
     'sfx_snap_clay',
     'sfx_snap_glass',
     'sfx_snap_wood',
+    'sfx_combo',
     'sfx_reject',
     'sfx_win',
 ] as const;
@@ -23,6 +25,7 @@ export class AudioService {
     private static sfxSource: AudioSource | null = null;
     private static clips: Partial<Record<SfxKey, AudioClip>> = {};
     private static initialized = false;
+    private static lastHoverTime = 0;
     public static muted = false;
 
     public static init(hostNode: Node): void {
@@ -74,12 +77,25 @@ export class AudioService {
         this.tone(540, 680, 0.05, 'triangle', 0.12);
     }
 
+    public static playHoverSnap(): void {
+        const now = Date.now();
+        if (now - this.lastHoverTime < 65) return;
+        this.lastHoverTime = now;
+        if (this.playClip('sfx_hover', 0.45)) return;
+        this.tone(680, 860, 0.04, 'sine', 0.07);
+    }
+
     public static playSnap(material: MaterialSfx, combo = 0): void {
         const key: SfxKey =
             material === 'glass' ? 'sfx_snap_glass' :
             material === 'wood' ? 'sfx_snap_wood' :
             'sfx_snap_clay';
-        if (this.playClip(key, Math.min(1.0, 0.78 + combo * 0.04))) return;
+        if (this.playClip(key, Math.min(1.0, 0.82 + combo * 0.04))) {
+            if (combo > 0) {
+                this.playClip('sfx_combo', Math.min(0.65, 0.35 + combo * 0.06));
+            }
+            return;
+        }
 
         const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
         const chimeFreq = scale[Math.min(combo, scale.length - 1)];

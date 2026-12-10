@@ -32,7 +32,7 @@ import { I18n } from './i18n';
 import { AdService } from './AdService';
 import { AnalyticsService } from './AnalyticsService';
 import { AudioService } from './AudioService';
-import { LifecycleGuard, RewardedAdService, SafeAreaAdapter, StudioSplash, Toast } from './shared';
+import { HapticsKit, LifecycleGuard, RewardedAdService, SafeAreaAdapter, StudioSplash, Toast } from './shared';
 
 const { ccclass } = _decorator;
 
@@ -165,6 +165,7 @@ export class ClayPackApp extends Component {
     private gridGuideGraphics!: Graphics;
     private piecesLayer!: Node;
     private dragLayer!: Node;
+    private touchCaptureNode!: Node;
     private hudLayer!: Node;
     private winLayer!: Node;
     private timeUpLayer!: Node;
@@ -219,6 +220,8 @@ export class ClayPackApp extends Component {
         pv: PieceView;
         startWorld: Vec2;
         startNodePos: Vec3;
+        lastRawPos: Vec3;
+        lastSnapKey: string;
         moved: boolean;
         wasPlaced: boolean;
         prevGridX: number;
@@ -382,6 +385,9 @@ export class ClayPackApp extends Component {
             if (!Number.isNaN(savedMax) && savedMax >= 0) {
                 this.maxUnlockedIndex = Math.min(savedMax, LEVELS.length - 1);
             }
+            if (this.currentLevelIndex > this.maxUnlockedIndex) {
+                this.maxUnlockedIndex = this.currentLevelIndex;
+            }
             if (!Number.isNaN(savedStreak) && savedStreak >= 0) {
                 this.winStreak = savedStreak;
             }
@@ -487,6 +493,8 @@ export class ClayPackApp extends Component {
 
         this.piecesLayer = this.makeNode('PiecesLayer', this.node);
         this.dragLayer = this.makeNode('DragLayer', this.node);
+        this.touchCaptureNode = this.makeNode('TouchCapture', this.node, 3000, 3000);
+        this.bindBoardTouchEvents();
         this.hudLayer = this.makeNode('HudLayer', this.node, this.rootW, this.rootH);
         this.winLayer = this.makeNode('WinLayer', this.node, this.rootW, this.rootH);
         this.winLayer.active = false;
@@ -1057,13 +1065,47 @@ export class ClayPackApp extends Component {
             const r = Math.floor(local / cols);
             const bx = -((cols - 1) * cellW) / 2 + c * cellW;
             const by = 205 - r * cellH;
+            const isLocked = idx > this.maxUnlockedIndex;
             const isCur = idx === this.currentLevelIndex;
             const isCleared = idx < this.maxUnlockedIndex;
-            const bgPath = isCur ? 'textures/ui/btn_coral' : isCleared ? 'textures/ui/btn_mint' : 'textures/ui/btn_cream';
-            this.createClayButton(this.levelGridContainer, `LvBtn_${idx}`, bx, by, 114, 72, bgPath, `${idx + 1}`, '', () => {
-                this.levelSelectLayer.active = false;
-                this.loadLevel(idx);
-            });
+            const bgPath = isLocked
+                ? 'textures/ui/btn_cream'
+                : isCur
+                    ? 'textures/ui/btn_coral'
+                    : isCleared
+                        ? 'textures/ui/btn_mint'
+                        : 'textures/ui/btn_cream';
+            const btn = this.createClayButton(
+                this.levelGridContainer,
+                `LvBtn_${idx}`,
+                bx,
+                by,
+                114,
+                72,
+                bgPath,
+                `${idx + 1}`,
+                isLocked ? 'textures/ui/icon_lock' : '',
+                () => {
+                    if (isLocked) {
+                        AudioService.playReject();
+                        HapticsKit.impact('warning');
+                        const origX = bx;
+                        tween(btn)
+                            .to(0.04, { position: new Vec3(origX - 6, by, 0) })
+                            .to(0.05, { position: new Vec3(origX + 6, by, 0) })
+                            .to(0.04, { position: new Vec3(origX, by, 0) })
+                            .start();
+                        Toast.show(I18n.t('levelLocked'));
+                        return;
+                    }
+                    this.levelSelectLayer.active = false;
+                    this.loadLevel(idx);
+                },
+            );
+            if (isLocked) {
+                const op = btn.addComponent(UIOpacity);
+                op.opacity = 150;
+            }
         }
     }
 
@@ -1416,7 +1458,6 @@ export class ClayPackApp extends Component {
                 isPlaced: false,
             };
             this.pieceViews.set(spec.id, pv);
-            this.bindPieceEvents(pv);
         });
     }
 
@@ -1494,13 +1535,88 @@ export class ClayPackApp extends Component {
         tween(op).delay(0.45).to(0.4, { opacity: 0 }).start();
     }
 
-    private bindPieceEvents(pv: PieceView) {
-        pv.node.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
-            if (this.winLayer.active || this.timeUpLayer.active || this.pauseLayer.active || this.homeLayer.active || this.settingsLayer.active) return;
+    /**
+     * Fuzzy nearest-piece picker so small items in the bottom tray or tight board corners
+     * are effortless to grab even if the player's finger lands slightly outside the sprite.
+     */
+    private pickNearestPiece(localPos: Vec3): PieceView | null {
+        let bestPv: PieceView | null = null;
+        let bestDist = Infinity;
+        let bestCenterDist = Infinity;
+        let bestCells = Infinity;
+
+        for (const pv of this.pieceViews.values()) {
+            const prevState = this.grid.getPlaced(pv.spec.id);
+            if (prevState?.lockedByHint) continue;
+
+            const def = ITEM_CATALOG[pv.spec.itemKey];
+            if (!def) continue;
+            const rotCells = rotateCells(def.cells, pv.rot);
+            const bounds = getCellsBounds(rotCells);
+            const scaleX = Math.abs(pv.node.scale.x) || 1;
+            const scaleY = Math.abs(pv.node.scale.y) || 1;
+            const cellW = this.cellSize * scaleX;
+            const cellH = this.cellSize * scaleY;
+            const cx = pv.node.position.x;
+            const cy = pv.node.position.y;
+
+            let minCellDist = Infinity;
+            for (const c of rotCells) {
+                const cellCx = cx + (c.x + 0.5 - bounds.w / 2) * cellW;
+                const cellCy = cy - (c.y + 0.5 - bounds.h / 2) * cellH;
+                const cdx = Math.max(0, Math.abs(localPos.x - cellCx) - cellW / 2);
+                const cdy = Math.max(0, Math.abs(localPos.y - cellCy) - cellH / 2);
+                const d = Math.hypot(cdx, cdy);
+                if (d < minCellDist) minCellDist = d;
+            }
+
+            // Generous grab tolerance in the bottom tray; moderate tolerance on the board
+            const maxTol = pv.isPlaced ? 28 : 78;
+            if (minCellDist > maxTol) continue;
+
+            const centerDist = Math.hypot(localPos.x - cx, localPos.y - cy);
+            const isBetter =
+                minCellDist < bestDist - 0.5 ||
+                (Math.abs(minCellDist - bestDist) <= 0.5 &&
+                    (rotCells.length < bestCells ||
+                        (rotCells.length === bestCells && centerDist < bestCenterDist)));
+
+            if (isBetter) {
+                bestPv = pv;
+                bestDist = minCellDist;
+                bestCenterDist = centerDist;
+                bestCells = rotCells.length;
+            }
+        }
+        return bestPv;
+    }
+
+    private bindBoardTouchEvents() {
+        const uiTf = this.touchCaptureNode.getComponent(UITransform)!;
+
+        this.touchCaptureNode.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
+            if (
+                this.winLayer.active ||
+                this.timeUpLayer.active ||
+                this.pauseLayer.active ||
+                this.homeLayer.active ||
+                this.settingsLayer.active ||
+                this.levelSelectLayer.active ||
+                this.privacyLayer.active
+            ) {
+                return;
+            }
+
+            const uiLoc = e.getUILocation();
+            const localPos = uiTf.convertToNodeSpaceAR(new Vec3(uiLoc.x, uiLoc.y, 0));
+            const pv = this.pickNearestPiece(localPos);
+            if (!pv) return;
+
             const prevState = this.grid.getPlaced(pv.spec.id);
             if (prevState?.lockedByHint) return;
 
             AudioService.playPickup();
+            HapticsKit.impact('light');
             this.ensureBgmStarted();
             const wasPlaced = !!prevState;
             const prevGridX = prevState ? prevState.x : -1;
@@ -1518,10 +1634,13 @@ export class ClayPackApp extends Component {
             if (shadowOp) shadowOp.opacity = 160;
             tween(pv.node).to(0.08, { scale: new Vec3(1.07, 1.07, 1) }).start();
 
+            const startNodePos = pv.node.position.clone();
             this.activeDrag = {
                 pv,
-                startWorld: e.getUILocation().clone(),
-                startNodePos: pv.node.position.clone(),
+                startWorld: uiLoc.clone(),
+                startNodePos,
+                lastRawPos: startNodePos.clone(),
+                lastSnapKey: '',
                 moved: false,
                 wasPlaced,
                 prevGridX,
@@ -1530,27 +1649,53 @@ export class ClayPackApp extends Component {
             };
         });
 
-        pv.node.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
-            if (!this.activeDrag || this.activeDrag.pv !== pv) return;
+        this.touchCaptureNode.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
+            if (!this.activeDrag) return;
+            const drag = this.activeDrag;
+            const pv = drag.pv;
             const cur = e.getUILocation();
-            const dx = cur.x - this.activeDrag.startWorld.x;
-            const dy = cur.y - this.activeDrag.startWorld.y;
-            if (Math.hypot(dx, dy) > 12) this.activeDrag.moved = true;
+            const dx = cur.x - drag.startWorld.x;
+            const dy = cur.y - drag.startWorld.y;
+            if (Math.hypot(dx, dy) > 12) drag.moved = true;
 
-            if (this.activeDrag.moved) {
+            if (drag.moved) {
                 const liftOffsetY = 65;
-                pv.node.setPosition(
-                    this.activeDrag.startNodePos.x + dx,
-                    this.activeDrag.startNodePos.y + dy + liftOffsetY,
-                    0
+                const rawPos = new Vec3(
+                    drag.startNodePos.x + dx,
+                    drag.startNodePos.y + dy + liftOffsetY,
+                    0,
                 );
-                this.updateSnapPreview(pv);
+                drag.lastRawPos.set(rawPos);
+
+                const snap = this.findBestSnapTarget(pv, rawPos);
+                if (snap && snap.valid) {
+                    // Strong magnetic pull toward the locked slot so the piece feels drawn in
+                    const maxR = this.cellSize * 1.38;
+                    const closeness = Math.max(0, Math.min(1, 1 - snap.dist / maxR));
+                    const pull = 0.28 + 0.36 * closeness;
+                    pv.node.setPosition(
+                        rawPos.x + (snap.worldCenter.x - rawPos.x) * pull,
+                        rawPos.y + (snap.worldCenter.y - rawPos.y) * pull,
+                        0,
+                    );
+                    const snapKey = `${snap.gx},${snap.gy}`;
+                    if (snapKey !== drag.lastSnapKey) {
+                        drag.lastSnapKey = snapKey;
+                        AudioService.playHoverSnap();
+                        HapticsKit.impact('light');
+                    }
+                } else {
+                    pv.node.setPosition(rawPos);
+                    drag.lastSnapKey = '';
+                }
+                this.updateSnapPreview(pv, snap);
             }
         });
 
         const finishTouch = () => {
-            if (!this.activeDrag || this.activeDrag.pv !== pv) return;
+            if (!this.activeDrag) return;
             const drag = this.activeDrag;
+            const pv = drag.pv;
             this.activeDrag = null;
             this.previewGraphics.clear();
 
@@ -1561,7 +1706,10 @@ export class ClayPackApp extends Component {
             if (!drag.moved) {
                 if (pv.spec.lockedRot) {
                     AudioService.playReject();
-                    const curPos = drag.wasPlaced ? this.gridToWorldCenter(pv.spec.itemKey, drag.prevGridX, drag.prevGridY, pv.rot) : pv.homePos;
+                    HapticsKit.impact('warning');
+                    const curPos = drag.wasPlaced
+                        ? this.gridToWorldCenter(pv.spec.itemKey, drag.prevGridX, drag.prevGridY, pv.rot)
+                        : pv.homePos;
                     if (drag.wasPlaced) {
                         this.grid.place(pv.spec.id, pv.spec.itemKey, drag.prevGridX, drag.prevGridY, pv.rot);
                         pv.isPlaced = true;
@@ -1578,6 +1726,7 @@ export class ClayPackApp extends Component {
                     return;
                 }
                 AudioService.playRotate();
+                HapticsKit.impact('light');
                 const nextRot = (pv.rot + 1) % 4;
                 if (drag.wasPlaced) {
                     // Try rotating in place; if blocked, return to tray rotated
@@ -1598,56 +1747,114 @@ export class ClayPackApp extends Component {
                 return;
             }
 
-            // Drag release -> attempt magnetic snap
-            const candidate = this.worldPosToGrid(pv, pv.node.position);
-            if (candidate && this.grid.place(pv.spec.id, pv.spec.itemKey, candidate.gx, candidate.gy, pv.rot)) {
+            // Drag release -> strong magnetic snap to nearest valid slot
+            const snap = this.findBestSnapTarget(pv, drag.lastRawPos);
+            if (snap && snap.valid && this.grid.place(pv.spec.id, pv.spec.itemKey, snap.gx, snap.gy, pv.rot)) {
                 const nowMs = Date.now();
                 this.comboCount = nowMs - this.lastSnapTime <= 2800 ? this.comboCount + 1 : 0;
                 this.lastSnapTime = nowMs;
                 const def = ITEM_CATALOG[pv.spec.itemKey];
                 AudioService.playSnap(def.material, this.comboCount);
-                this.snapPieceToGrid(pv, candidate.gx, candidate.gy, pv.rot);
+                HapticsKit.impact('medium');
+                this.snapPieceToGrid(pv, snap.gx, snap.gy, pv.rot);
                 this.refreshHud();
                 this.checkWin();
             } else {
                 AudioService.playReject();
+                HapticsKit.impact('warning');
                 this.returnPieceHome(pv);
                 this.refreshHud();
             }
         };
 
-        pv.node.on(Node.EventType.TOUCH_END, finishTouch);
-        pv.node.on(Node.EventType.TOUCH_CANCEL, finishTouch);
+        this.touchCaptureNode.on(Node.EventType.TOUCH_END, finishTouch);
+        this.touchCaptureNode.on(Node.EventType.TOUCH_CANCEL, finishTouch);
     }
 
-    private worldPosToGrid(pv: PieceView, pos: Vec3): { gx: number; gy: number } | null {
+    /**
+     * Multi-cell magnetic search: finds the nearest valid grid placement within 1.38 cells
+     * so pieces effortlessly pull into open pockets near walls or neighboring items.
+     */
+    private findBestSnapTarget(
+        pv: PieceView,
+        rawPos: Vec3,
+    ): { gx: number; gy: number; valid: boolean; worldCenter: Vec3; dist: number } | null {
         const def = ITEM_CATALOG[pv.spec.itemKey];
         const rotCells = rotateCells(def.cells, pv.rot);
         const bounds = getCellsBounds(rotCells);
         const pieceW = bounds.w * this.cellSize;
         const pieceH = bounds.h * this.cellSize;
 
-        const topLeftX = pos.x - pieceW / 2;
-        const topLeftY = pos.y + pieceH / 2;
+        const topLeftX = rawPos.x - pieceW / 2;
+        const topLeftY = rawPos.y + pieceH / 2;
 
-        const gx = Math.round((topLeftX - this.gridOriginX) / this.cellSize);
-        const gy = Math.round((this.gridOriginY - topLeftY) / this.cellSize);
+        const fx = (topLeftX - this.gridOriginX) / this.cellSize;
+        const fy = (this.gridOriginY - topLeftY) / this.cellSize;
 
-        // Allow slight margin near board; reject far outside
-        if (gx < -1 || gy < -1 || gx > this.level.cols || gy > this.level.rows) return null;
-        return { gx, gy };
+        // If dragged far away (e.g. back down into the tray), do not snap
+        const boardMargin = 1.65;
+        if (
+            fx < -boardMargin ||
+            fy < -boardMargin ||
+            fx > this.level.cols - bounds.w + boardMargin ||
+            fy > this.level.rows - bounds.h + boardMargin
+        ) {
+            return null;
+        }
+
+        const magnetRadius = this.cellSize * 1.38;
+        let bestGx = -1;
+        let bestGy = -1;
+        let bestDist = Infinity;
+        let bestCenter: Vec3 | null = null;
+
+        const maxGx = this.level.cols - bounds.w;
+        const maxGy = this.level.rows - bounds.h;
+        for (let gy = 0; gy <= maxGy; gy++) {
+            for (let gx = 0; gx <= maxGx; gx++) {
+                if (!this.grid.canPlace(pv.spec.id, pv.spec.itemKey, gx, gy, pv.rot)) continue;
+                const wc = this.gridToWorldCenter(pv.spec.itemKey, gx, gy, pv.rot);
+                const d = Math.hypot(rawPos.x - wc.x, rawPos.y - wc.y);
+                if (d <= magnetRadius && d < bestDist) {
+                    bestDist = d;
+                    bestGx = gx;
+                    bestGy = gy;
+                    bestCenter = wc;
+                }
+            }
+        }
+
+        if (bestCenter) {
+            return { gx: bestGx, gy: bestGy, valid: true, worldCenter: bestCenter, dist: bestDist };
+        }
+
+        // Fallback invalid preview at nearest rounded cell when hovering directly over occupied cells
+        const rgx = Math.round(fx);
+        const rgy = Math.round(fy);
+        if (rgx < -1 || rgy < -1 || rgx > this.level.cols || rgy > this.level.rows) return null;
+        return {
+            gx: rgx,
+            gy: rgy,
+            valid: false,
+            worldCenter: this.gridToWorldCenter(pv.spec.itemKey, rgx, rgy, pv.rot),
+            dist: Infinity,
+        };
     }
 
-    private updateSnapPreview(pv: PieceView) {
+    private updateSnapPreview(
+        pv: PieceView,
+        cand: { gx: number; gy: number; valid: boolean } | null,
+    ) {
         const g = this.previewGraphics;
         g.clear();
-        const cand = this.worldPosToGrid(pv, pv.node.position);
         if (!cand) return;
 
         const def = ITEM_CATALOG[pv.spec.itemKey];
         const cells = rotateCells(def.cells, pv.rot);
-        const ok = this.grid.canPlace(pv.spec.id, pv.spec.itemKey, cand.gx, cand.gy, pv.rot);
-        g.fillColor = ok ? new Color(110, 206, 146, 120) : new Color(235, 112, 102, 120);
+        const ok = cand.valid;
+        g.fillColor = ok ? new Color(102, 206, 144, 138) : new Color(235, 112, 102, 118);
+        g.strokeColor = ok ? new Color(255, 255, 255, 210) : new Color(255, 224, 220, 150);
+        g.lineWidth = ok ? 3 : 2;
 
         for (const c of cells) {
             const tx = cand.gx + c.x;
@@ -1655,8 +1862,9 @@ export class ClayPackApp extends Component {
             if (tx < 0 || tx >= this.level.cols || ty < 0 || ty >= this.level.rows) continue;
             const px = this.gridOriginX + tx * this.cellSize;
             const py = this.gridOriginY - (ty + 1) * this.cellSize;
-            g.roundRect(px + 4, py + 4, this.cellSize - 8, this.cellSize - 8, 10);
+            g.roundRect(px + 4, py + 4, this.cellSize - 8, this.cellSize - 8, 11);
             g.fill();
+            g.stroke();
         }
     }
 
@@ -1674,8 +1882,9 @@ export class ClayPackApp extends Component {
         pv.node.parent = this.piecesLayer;
         const target = this.gridToWorldCenter(pv.spec.itemKey, gx, gy, rot);
         tween(pv.node)
-            .to(0.1, { position: target, angle: -rot * 90, scale: new Vec3(1.06, 1.06, 1) })
-            .to(0.09, { scale: new Vec3(1.0, 1.0, 1) }, { easing: 'backOut' })
+            .to(0.085, { position: target, angle: -rot * 90, scale: new Vec3(1.08, 0.94, 1) }, { easing: 'quadOut' })
+            .to(0.075, { scale: new Vec3(0.97, 1.04, 1) }, { easing: 'quadInOut' })
+            .to(0.07, { scale: new Vec3(1.0, 1.0, 1) }, { easing: 'backOut' })
             .start();
     }
 
@@ -1735,7 +1944,7 @@ export class ClayPackApp extends Component {
         AnalyticsService.logEvent('level_fail', {
             level_id: this.level.id,
             theme: this.level.theme,
-            placed: this.grid.placedCount,
+            placed: this.grid.getPlacedCount(),
             total: this.level.pieces.length,
         });
         AudioService.playReject();
@@ -1766,6 +1975,7 @@ export class ClayPackApp extends Component {
         });
         this.refreshHud();
         AudioService.playWin();
+        HapticsKit.impact('success');
 
         // Staggered left-to-right Q-bounce celebration wave across all packed pieces!
         const placedList = Array.from(this.pieceViews.values()).sort((a, b) => a.node.position.x - b.node.position.x);
