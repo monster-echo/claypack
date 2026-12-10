@@ -152,8 +152,7 @@ public class AdMobBridge {
     }
 
     public static void logAnalyticsEvent(String eventName, String paramsJson) {
-        // Safe stub when Firebase Analytics dependency is linked via build_android.sh
-        Log.d(TAG, "analytics: " + eventName + " " + paramsJson);
+        android.util.Log.d("ClayPackAdMob", "analytics: " + eventName + " " + paramsJson);
     }
 
     public static void showRewardedAd(String placement, String cbName) {
