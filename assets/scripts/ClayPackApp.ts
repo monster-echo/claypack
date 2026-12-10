@@ -32,7 +32,7 @@ import { I18n } from './i18n';
 import { AdService } from './AdService';
 import { AnalyticsService } from './AnalyticsService';
 import { AudioService } from './AudioService';
-import { LifecycleGuard, SafeAreaAdapter, StudioSplash, Toast } from './shared';
+import { LifecycleGuard, RewardedAdService, SafeAreaAdapter, StudioSplash, Toast } from './shared';
 
 const { ccclass } = _decorator;
 
@@ -227,6 +227,75 @@ export class ClayPackApp extends Component {
     } | null = null;
 
     private wasTimerRunningBeforePause = false;
+    private solidSpriteFrame: SpriteFrame | null = null;
+    private roundedCardSpriteFrame: SpriteFrame | null = null;
+
+    /** 2x2 opaque white SpriteFrame — immune to Cocos 3.8 Native Graphics active=false / Android EGL pause bugs. */
+    private getSolidSpriteFrame(): SpriteFrame {
+        if (this.solidSpriteFrame) return this.solidSpriteFrame;
+        const size = 2;
+        const data = new Uint8Array(size * size * 4);
+        data.fill(255);
+        const img = new ImageAsset();
+        img.reset({ _data: data, width: size, height: size, format: Texture2D.PixelFormat.RGBA8888, _compressed: false });
+        const tex = new Texture2D();
+        tex.image = img;
+        const sf = new SpriteFrame();
+        sf.texture = tex;
+        this.solidSpriteFrame = sf;
+        return sf;
+    }
+
+    /** 64x64 anti-aliased rounded white 9-slice SpriteFrame for rock-solid modal cards on Android & iOS native. */
+    private getRoundedCardSpriteFrame(): SpriteFrame {
+        if (this.roundedCardSpriteFrame) return this.roundedCardSpriteFrame;
+        const size = 64;
+        const r = 20;
+        const data = new Uint8Array(size * size * 4);
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const dx = Math.max(0, r - (x + 0.5), (x + 0.5) - (size - r));
+                const dy = Math.max(0, r - (y + 0.5), (y + 0.5) - (size - r));
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const alpha = dist <= r - 0.8 ? 255 : dist >= r + 0.8 ? 0 : Math.round(((r + 0.8 - dist) / 1.6) * 255);
+                const idx = (y * size + x) * 4;
+                data[idx] = 255;
+                data[idx + 1] = 255;
+                data[idx + 2] = 255;
+                data[idx + 3] = alpha;
+            }
+        }
+        const img = new ImageAsset();
+        img.reset({ _data: data, width: size, height: size, format: Texture2D.PixelFormat.RGBA8888, _compressed: false });
+        const tex = new Texture2D();
+        tex.image = img;
+        const sf = new SpriteFrame();
+        sf.texture = tex;
+        sf.insetTop = 22;
+        sf.insetBottom = 22;
+        sf.insetLeft = 22;
+        sf.insetRight = 22;
+        this.roundedCardSpriteFrame = sf;
+        return sf;
+    }
+
+    private addSolidBg(node: Node, color: Color): Sprite {
+        const sp = node.addComponent(Sprite);
+        sp.spriteFrame = this.getSolidSpriteFrame();
+        sp.sizeMode = Sprite.SizeMode.CUSTOM;
+        sp.type = Sprite.Type.SIMPLE;
+        sp.color = color;
+        return sp;
+    }
+
+    private addRoundedCardBg(node: Node, color: Color): Sprite {
+        const sp = node.addComponent(Sprite);
+        sp.spriteFrame = this.getRoundedCardSpriteFrame();
+        sp.sizeMode = Sprite.SizeMode.CUSTOM;
+        sp.type = Sprite.Type.SLICED;
+        sp.color = color;
+        return sp;
+    }
 
     private applyResponsiveResolution() {
         const frame = screen.windowSize;
@@ -258,6 +327,7 @@ export class ClayPackApp extends Component {
                     this.bgmSource.pause();
                 }
                 if (
+                    !RewardedAdService.isShowing &&
                     this.homeLayer &&
                     !this.homeLayer.active &&
                     !this.winLayer.active &&
@@ -387,20 +457,15 @@ export class ClayPackApp extends Component {
     }
 
     private buildStaticLayers() {
-        // Oversized warm cream backdrop so iPad portrait, iPad landscape, and desktop fill edge-to-edge with zero seams
+        // Oversized warm cream backdrop (Sprite-backed so it never disappears on Android EGL resume)
         const bgSpan = 3000;
         this.bgLayer = this.makeNode('BgLayer', this.node, bgSpan, bgSpan);
-        const bgG = this.bgLayer.addComponent(Graphics);
-        bgG.fillColor = new Color(245, 239, 228, 255);
-        bgG.rect(-bgSpan / 2, -bgSpan / 2, bgSpan, bgSpan);
-        bgG.fill();
+        this.addSolidBg(this.bgLayer, new Color(245, 239, 228, 255));
 
         // Tray card at bottom for unplaced pieces
-        const trayG = this.makeNode('TrayCard', this.bgLayer, 690, 420).addComponent(Graphics);
-        trayG.node.setPosition(0, -375, 0);
-        trayG.fillColor = new Color(238, 228, 209, 255);
-        trayG.roundRect(-345, -210, 690, 420, 32);
-        trayG.fill();
+        const trayCard = this.makeNode('TrayCard', this.bgLayer, 690, 420);
+        trayCard.setPosition(0, -375, 0);
+        this.addRoundedCardBg(trayCard, new Color(238, 228, 209, 255));
 
         this.boardLayer = this.makeNode('BoardLayer', this.node, this.boardSize, this.boardSize);
         this.boardLayer.setPosition(0, this.boardCenterY, 0);
@@ -441,7 +506,7 @@ export class ClayPackApp extends Component {
 
     private buildHud() {
         const safeInsets = SafeAreaAdapter.getInsets();
-        const topY = this.rootH / 2 - Math.max(96, safeInsets.top + 56);
+        const topY = Math.min(this.rootH / 2 - Math.max(108, safeInsets.top + 68), 650);
 
         // Level pill (tap to open 100-level selector)
         const lvlNode = this.makeNode('LevelLabel', this.hudLayer, 160, 56);
@@ -498,24 +563,19 @@ export class ClayPackApp extends Component {
     }
 
     private buildHomeScreen() {
-        const bg = this.makeNode('HomeBg', this.homeLayer, 3000, 3000).addComponent(Graphics);
-        bg.fillColor = new Color(245, 239, 228, 255);
-        bg.rect(-1500, -1500, 3000, 3000);
-        bg.fill();
+        const bgNode = this.makeNode('HomeBg', this.homeLayer, 3000, 3000);
+        this.addSolidBg(bgNode, new Color(245, 239, 228, 255));
         this.homeLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         // Block touches from passing through to gameplay board behind Home
         this.homeLayer.on(Node.EventType.TOUCH_START, () => {});
 
         const safeInsets = SafeAreaAdapter.getInsets();
-        const topY = this.rootH / 2 - Math.max(96, safeInsets.top + 56);
+        const topY = Math.min(this.rootH / 2 - Math.max(108, safeInsets.top + 68), 650);
 
         // Total stars clay pill at top-center
         const starPill = this.makeNode('StarPill', this.homeLayer, 236, 58);
         starPill.setPosition(0, topY, 0);
-        const spG = starPill.addComponent(Graphics);
-        spG.fillColor = new Color(236, 224, 204, 255);
-        spG.roundRect(-118, -29, 236, 58, 29);
-        spG.fill();
+        this.addRoundedCardBg(starPill, new Color(236, 224, 204, 255));
         const starIc = this.makeNode('StarIc', starPill, 34, 34);
         starIc.setPosition(-76, 0, 0);
         const starIcSp = starIc.addComponent(Sprite);
@@ -532,17 +592,13 @@ export class ClayPackApp extends Component {
         this.homeStarsLabel.color = new Color(110, 84, 58, 255);
 
         // Generous Gallery Hero Showcase (512x512 packed polymer clay suitcase with soft framed mat)
-        const heroShadow = this.makeNode('HeroShadow', this.homeLayer, 540, 540).addComponent(Graphics);
-        heroShadow.node.setPosition(0, 178, 0);
-        heroShadow.fillColor = new Color(165, 142, 118, 52);
-        heroShadow.roundRect(-270, -270, 540, 540, 82);
-        heroShadow.fill();
+        const heroShadow = this.makeNode('HeroShadow', this.homeLayer, 540, 540);
+        heroShadow.setPosition(0, 178, 0);
+        this.addRoundedCardBg(heroShadow, new Color(165, 142, 118, 52));
 
-        const heroMat = this.makeNode('HeroMat', this.homeLayer, 532, 532).addComponent(Graphics);
-        heroMat.node.setPosition(0, 192, 0);
-        heroMat.fillColor = new Color(252, 248, 240, 255);
-        heroMat.roundRect(-266, -266, 532, 532, 80);
-        heroMat.fill();
+        const heroMat = this.makeNode('HeroMat', this.homeLayer, 532, 532);
+        heroMat.setPosition(0, 192, 0);
+        this.addRoundedCardBg(heroMat, new Color(252, 248, 240, 255));
 
         const heroNode = this.makeNode('HeroArt', this.homeLayer, 504, 504);
         heroNode.setPosition(0, 192, 0);
@@ -646,18 +702,13 @@ export class ClayPackApp extends Component {
     }
 
     private buildPauseOverlay() {
-        const dim = this.makeNode('Dim', this.pauseLayer, 3000, 3000).addComponent(Graphics);
-        dim.fillColor = new Color(56, 42, 32, 155);
-        dim.rect(-1500, -1500, 3000, 3000);
-        dim.fill();
+        const dimNode = this.makeNode('Dim', this.pauseLayer, 3000, 3000);
+        this.addSolidBg(dimNode, new Color(56, 42, 32, 165));
         this.pauseLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         this.pauseLayer.on(Node.EventType.TOUCH_START, () => {});
 
         const card = this.makeNode('Card', this.pauseLayer, 500, 450);
-        const cardG = card.addComponent(Graphics);
-        cardG.fillColor = new Color(252, 247, 238, 255);
-        cardG.roundRect(-250, -225, 500, 450, 36);
-        cardG.fill();
+        this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
         const titleNode = this.makeNode('PauseTitle', card, 420, 68);
         titleNode.setPosition(0, 146, 0);
@@ -701,18 +752,13 @@ export class ClayPackApp extends Component {
     }
 
     private buildSettingsOverlay() {
-        const dim = this.makeNode('Dim', this.settingsLayer, 3000, 3000).addComponent(Graphics);
-        dim.fillColor = new Color(56, 42, 32, 160);
-        dim.rect(-1500, -1500, 3000, 3000);
-        dim.fill();
+        const dimNode = this.makeNode('Dim', this.settingsLayer, 3000, 3000);
+        this.addSolidBg(dimNode, new Color(56, 42, 32, 165));
         this.settingsLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         this.settingsLayer.on(Node.EventType.TOUCH_START, () => {});
 
         const card = this.makeNode('Card', this.settingsLayer, 520, 460);
-        const cardG = card.addComponent(Graphics);
-        cardG.fillColor = new Color(252, 247, 238, 255);
-        cardG.roundRect(-260, -230, 520, 460, 36);
-        cardG.fill();
+        this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
         const titleNode = this.makeNode('SettingsTitle', card, 380, 64);
         titleNode.setPosition(0, 162, 0);
@@ -746,18 +792,13 @@ export class ClayPackApp extends Component {
     }
 
     private buildPrivacyOverlay() {
-        const dim = this.makeNode('Dim', this.privacyLayer, 3000, 3000).addComponent(Graphics);
-        dim.fillColor = new Color(56, 42, 32, 175);
-        dim.rect(-1500, -1500, 3000, 3000);
-        dim.fill();
+        const dimNode = this.makeNode('Dim', this.privacyLayer, 3000, 3000);
+        this.addSolidBg(dimNode, new Color(56, 42, 32, 175));
         this.privacyLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         this.privacyLayer.on(Node.EventType.TOUCH_START, () => {});
 
         const card = this.makeNode('Card', this.privacyLayer, 620, 860);
-        const cardG = card.addComponent(Graphics);
-        cardG.fillColor = new Color(252, 247, 238, 255);
-        cardG.roundRect(-310, -430, 620, 860, 38);
-        cardG.fill();
+        this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
         const shieldNode = this.makeNode('Shield', card, 48, 48);
         shieldNode.setPosition(-126, 362, 0);
@@ -783,10 +824,7 @@ export class ClayPackApp extends Component {
         // Clean recessed reading panel
         const panel = this.makeNode('ReadingPanel', card, 540, 560);
         panel.setPosition(0, 20, 0);
-        const pBg = panel.addComponent(Graphics);
-        pBg.fillColor = new Color(243, 235, 221, 255);
-        pBg.roundRect(-270, -280, 540, 560, 24);
-        pBg.fill();
+        this.addRoundedCardBg(panel, new Color(243, 235, 221, 255));
 
         const bodyNode = this.makeNode('PrivacyBody', panel, 488, 512);
         this.privacyBodyLabel = bodyNode.addComponent(Label);
@@ -869,16 +907,13 @@ export class ClayPackApp extends Component {
     }
 
     private buildWinOverlay() {
-        const dim = this.makeNode('Dim', this.winLayer, this.rootW, this.rootH).addComponent(Graphics);
-        dim.fillColor = new Color(56, 42, 32, 145);
-        dim.rect(-this.rootW / 2, -this.rootH / 2, this.rootW, this.rootH);
-        dim.fill();
+        const dimNode = this.makeNode('Dim', this.winLayer, 3000, 3000);
+        this.addSolidBg(dimNode, new Color(56, 42, 32, 155));
+        this.winLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
+        this.winLayer.on(Node.EventType.TOUCH_START, () => {});
 
         const card = this.makeNode('Card', this.winLayer, 540, 390);
-        const cardG = card.addComponent(Graphics);
-        cardG.fillColor = new Color(252, 247, 238, 255);
-        cardG.roundRect(-270, -195, 540, 390, 36);
-        cardG.fill();
+        this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
         // Celebration clay stars (1-3 dynamic earned stars)
         this.winStarNodes = [];
@@ -915,16 +950,13 @@ export class ClayPackApp extends Component {
     }
 
     private buildTimeUpOverlay() {
-        const dim = this.makeNode('Dim', this.timeUpLayer, this.rootW, this.rootH).addComponent(Graphics);
-        dim.fillColor = new Color(56, 42, 32, 155);
-        dim.rect(-this.rootW / 2, -this.rootH / 2, this.rootW, this.rootH);
-        dim.fill();
+        const dimNode = this.makeNode('Dim', this.timeUpLayer, 3000, 3000);
+        this.addSolidBg(dimNode, new Color(56, 42, 32, 165));
+        this.timeUpLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
+        this.timeUpLayer.on(Node.EventType.TOUCH_START, () => {});
 
         const card = this.makeNode('Card', this.timeUpLayer, 540, 360);
-        const cardG = card.addComponent(Graphics);
-        cardG.fillColor = new Color(252, 247, 238, 255);
-        cardG.roundRect(-270, -180, 540, 360, 36);
-        cardG.fill();
+        this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
         const titleNode = this.makeNode('TimeUpTitle', card, 460, 80);
         titleNode.setPosition(0, 72, 0);
@@ -957,16 +989,13 @@ export class ClayPackApp extends Component {
     }
 
     private buildLevelSelectOverlay() {
-        const dim = this.makeNode('Dim', this.levelSelectLayer, this.rootW, this.rootH).addComponent(Graphics);
-        dim.fillColor = new Color(56, 42, 32, 165);
-        dim.rect(-this.rootW / 2, -this.rootH / 2, this.rootW, this.rootH);
-        dim.fill();
+        const dimNode = this.makeNode('Dim', this.levelSelectLayer, 3000, 3000);
+        this.addSolidBg(dimNode, new Color(56, 42, 32, 165));
+        this.levelSelectLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
+        this.levelSelectLayer.on(Node.EventType.TOUCH_START, () => {});
 
         const card = this.makeNode('Card', this.levelSelectLayer, 640, 780);
-        const cardG = card.addComponent(Graphics);
-        cardG.fillColor = new Color(252, 247, 238, 255);
-        cardG.roundRect(-320, -390, 640, 780, 36);
-        cardG.fill();
+        this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
         const titleNode = this.makeNode('Title', card, 400, 60);
         titleNode.setPosition(0, 326, 0);
