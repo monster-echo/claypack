@@ -280,20 +280,28 @@ export class ClayPackApp extends Component {
     }
 
     private addSolidBg(node: Node, color: Color): Sprite {
+        const tf = node.getComponent(UITransform)!;
+        const w = tf.width;
+        const h = tf.height;
         const sp = node.addComponent(Sprite);
-        sp.spriteFrame = this.getSolidSpriteFrame();
         sp.sizeMode = Sprite.SizeMode.CUSTOM;
         sp.type = Sprite.Type.SIMPLE;
+        sp.spriteFrame = this.getSolidSpriteFrame();
         sp.color = color;
+        tf.setContentSize(w, h);
         return sp;
     }
 
     private addRoundedCardBg(node: Node, color: Color): Sprite {
+        const tf = node.getComponent(UITransform)!;
+        const w = tf.width;
+        const h = tf.height;
         const sp = node.addComponent(Sprite);
-        sp.spriteFrame = this.getRoundedCardSpriteFrame();
         sp.sizeMode = Sprite.SizeMode.CUSTOM;
         sp.type = Sprite.Type.SLICED;
+        sp.spriteFrame = this.getRoundedCardSpriteFrame();
         sp.color = color;
+        tf.setContentSize(w, h);
         return sp;
     }
 
