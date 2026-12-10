@@ -1,30 +1,14 @@
 name: release
 
-# ClayPack automated dual-store release workflow (Public-repo safe — all keys via GitHub Secrets).
-# Trigger:
-#   1. Push a version tag matching release/version.json:  git tag v1.0.0 && git push origin v1.0.0
-#   2. Manual dispatch (workflow_dispatch) with optional platform filter or dry_run=true.
-#
-# Targets:
-#   - Android signed AAB -> Google Play (internal track)
-#   - iOS signed IPA     -> Apple App Store Connect (TestFlight)
-#   - GitHub Release     -> Attaches .aab, .ipa, and .sha256 checksums
+# ClayPack STRICT tag-only production release pipeline.
+# ONLY pushing a `v*` tag matching release/version.json triggers this workflow.
+# Every signing, build, store upload, What's New, verification, and GitHub Release
+# step is mandatory — missing any secret or precondition fails the job immediately.
 
 on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      platform:
-        description: Platform to build
-        type: choice
-        options: [all, android, ios]
-        default: all
-      dry_run:
-        description: Build unsigned/debug packages without signing or store upload
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -52,19 +36,27 @@ jobs:
       - uses: actions/checkout@v4
       - id: versions
         run: |
+          set -euo pipefail
           eval "$(python3 tools/set_versions.py get)"
           TAG_VER="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$TAG_VER" != "$version" ]]; then
+          if [[ "$TAG_VER" != "$version" ]]; then
             echo "::error::Tag $GITHUB_REF_NAME must match release/version.json version $version"
             exit 1
           fi
+          test -f "release/app-store/release-notes/$version/en-US.txt" || {
+            echo "::error::Missing release/app-store/release-notes/$version/en-US.txt"
+            exit 1
+          }
+          test -f "release/play-store/release-notes/$version/en-US.txt" || {
+            echo "::error::Missing release/play-store/release-notes/$version/en-US.txt"
+            exit 1
+          }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android AAB -> Google Play internal
     needs: versions
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android' }}
     runs-on: macos-latest
     timeout-minutes: 90
     env:
@@ -155,7 +147,6 @@ jobs:
           ccache -z
 
       - name: Set up Android signing
-        if: ${{ !inputs.dry_run }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -165,7 +156,7 @@ jobs:
           set -euo pipefail
           umask 077
           if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" ]]; then
-            echo "::error::Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_ALIAS secrets"
+            echo "::error::Missing ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, or ANDROID_KEY_ALIAS"
             exit 1
           fi
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/claypack-upload.jks"
@@ -176,16 +167,15 @@ jobs:
             echo "KEY_PASS=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
           } >> "$GITHUB_ENV"
 
-      - name: Build Android package
+      - name: Build signed Android AAB
         env:
-          STAGE: ${{ inputs.dry_run && 'debug' || 'release' }}
+          STAGE: release
           TARGET_SDK: ${{ env.ANDROID_TARGET_SDK_VERSION }}
           COMPILE_SDK: ${{ env.ANDROID_COMPILE_SDK_VERSION }}
           GRADLE_OPTS: -Dorg.gradle.daemon=false
         run: ./tools/build_android.sh
 
       - name: Stage signed AAB
-        if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -193,7 +183,6 @@ jobs:
           (cd dist && shasum -a 256 "claypack-$VERSION+$BUILD.aab" > "claypack-$VERSION+$BUILD.aab.sha256")
 
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.dry_run }}
         with:
           name: android-release
           path: |
@@ -202,16 +191,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - uses: actions/upload-artifact@v4
-        if: ${{ inputs.dry_run }}
-        with:
-          name: android-debug
-          path: export/android/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload to Google Play (internal track)
-        if: ${{ !inputs.dry_run }}
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
@@ -234,7 +214,6 @@ jobs:
   ios:
     name: iOS IPA -> App Store Connect (TestFlight)
     needs: versions
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'ios' }}
     runs-on: macos-latest
     timeout-minutes: 120
     env:
@@ -282,7 +261,6 @@ jobs:
           echo "COCOS=$COCOS" >> "$GITHUB_ENV"
 
       - name: Import Apple distribution certificate
-        if: ${{ !inputs.dry_run }}
         env:
           CERT_P12: ${{ secrets.APPLE_DISTRIBUTION_CERT_P12 }}
           CERT_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERT_PASSWORD }}
@@ -290,7 +268,7 @@ jobs:
           set -euo pipefail
           umask 077
           if [[ -z "$CERT_P12" || -z "$CERT_PASSWORD" ]]; then
-            echo "::error::Configure APPLE_DISTRIBUTION_CERT_P12 and APPLE_DISTRIBUTION_CERT_PASSWORD secrets"
+            echo "::error::Missing APPLE_DISTRIBUTION_CERT_P12 or APPLE_DISTRIBUTION_CERT_PASSWORD"
             exit 1
           fi
           KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
@@ -308,11 +286,10 @@ jobs:
           security find-identity -v -p codesigning "$KEYCHAIN"
 
       - name: Write App Store Connect API key
-        if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
           if [[ -z "$APPSTORE_KEY_ID" || -z "$APPSTORE_ISSUER" || -z "$APPSTORE_PRIVATE_KEY" ]]; then
-            echo "::error::Configure APPLE_API_KEY_ID, APPLE_API_ISSUER_ID, and APPLE_API_PRIVATE_KEY secrets"
+            echo "::error::Missing APPLE_API_KEY_ID, APPLE_API_ISSUER_ID, or APPLE_API_PRIVATE_KEY"
             exit 1
           fi
           mkdir -p "$HOME/.appstoreconnect/private_keys" "$RUNNER_TEMP/asc"
@@ -327,13 +304,12 @@ jobs:
             echo "ASC_ISSUER=$APPSTORE_ISSUER"
           } >> "$GITHUB_ENV"
 
-      - name: Build iOS (Cocos CLI -> Pods -> Xcode -> IPA)
+      - name: Build signed iOS IPA
         env:
-          STAGE: ${{ inputs.dry_run && 'sim' || 'ipa' }}
+          STAGE: ipa
         run: ./tools/build_ios.sh
 
       - name: Stage signed IPA
-        if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -341,7 +317,6 @@ jobs:
           (cd dist && shasum -a 256 "claypack-$VERSION+$BUILD.ipa" > "claypack-$VERSION+$BUILD.ipa.sha256")
 
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.dry_run }}
         with:
           name: ios-release
           path: |
@@ -351,26 +326,24 @@ jobs:
           retention-days: 14
 
       - name: Upload to App Store Connect (TestFlight)
-        if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
           xcrun altool --upload-app --type ios \
             --file "dist/claypack-$VERSION+$BUILD.ipa" \
             --apiKey "$APPSTORE_KEY_ID" --apiIssuer "$APPSTORE_ISSUER" --output-format json
 
-      - name: Attach What's New to the App Store version
-        if: ${{ !inputs.dry_run }}
-        continue-on-error: true
+      - name: Attach What's New to App Store version
         run: |
+          set -euo pipefail
           python3 -m pip install --quiet --break-system-packages 'PyJWT[crypto]' \
             || python3 -m pip install --quiet --user 'PyJWT[crypto]'
           python3 tools/asc_set_whatsnew.py --version "$VERSION"
 
       - name: Verify Apple build processing
-        if: ${{ !inputs.dry_run }}
         run: |
+          set -euo pipefail
           python3 -m pip install --quiet --break-system-packages 'PyJWT[crypto]' \
-            || python3 -m pip install --quiet 'PyJWT[crypto]'
+            || python3 -m pip install --quiet --user 'PyJWT[crypto]'
           python3 tools/asc_verify_build.py --build "$BUILD"
 
       - name: Remove signing material
@@ -383,7 +356,6 @@ jobs:
   github-release:
     name: Publish GitHub Release
     needs: [android, ios]
-    if: ${{ always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.android.result == 'success' && needs.ios.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -405,9 +377,15 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; refusing to overwrite." >&2
+            echo "::error::Release $TAG already exists; refusing to overwrite."
             exit 1
           fi
+          for ext in aab ipa; do
+            find dist -type f -name "*.$ext" -print -quit | grep -q . || {
+              echo "::error::Missing .$ext artifact"
+              exit 1
+            }
+          done
           FILES=()
           while IFS= read -r file; do
             FILES+=("$file")
