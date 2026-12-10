@@ -190,7 +190,7 @@ export class ClayPackApp extends Component {
     private pauseResumeLabel!: Label;
     private pauseResetLabel!: Label;
     private hintBtnLabel!: Label;
-    private homeThemeDots: Graphics[] = [];
+    private homeThemeDots: Sprite[] = [];
     private tipLabel!: Label;
     private levelSelectPage = 0;
     private maxUnlockedIndex = 0;
@@ -625,12 +625,12 @@ export class ClayPackApp extends Component {
         this.homeThemeLabel.lineHeight = 36;
         this.homeThemeLabel.color = new Color(152, 124, 98, 255);
 
-        // 6-Theme World Progress Dots (Travel, Bento, Fridge, Bakery, Vanity, Stationery)
+        // 6-Theme World Progress Dots (GPU-safe Sprites — never vanish on Android EGL resume)
         this.homeThemeDots = [];
         for (let i = 0; i < 6; i++) {
-            const dot = this.makeNode(`ThemeDot_${i}`, this.homeLayer, 26, 26).addComponent(Graphics);
-            dot.node.setPosition((i - 2.5) * 34, -226, 0);
-            this.homeThemeDots.push(dot);
+            const dotNode = this.makeNode(`ThemeDot_${i}`, this.homeLayer, 16, 16);
+            dotNode.setPosition((i - 2.5) * 34, -226, 0);
+            this.homeThemeDots.push(this.addRoundedCardBg(dotNode, new Color(218, 208, 194, 180)));
         }
 
         // Big 9-Sliced Mint CTA: Play / Continue (zero stretched endcaps!)
@@ -683,21 +683,13 @@ export class ClayPackApp extends Component {
         ];
         const unlockedThemes = Math.min(6, Math.floor(this.maxUnlockedIndex / 5) + 1);
         const curThemeIdx = Math.floor((curLv.id - 1) / 5) % 6;
-        this.homeThemeDots.forEach((g, idx) => {
-            g.clear();
+        this.homeThemeDots.forEach((sp, idx) => {
             const c = themeColors[idx];
             const unlocked = idx < unlockedThemes;
             const isCur = idx === curThemeIdx;
-            const r = isCur ? 10 : 7;
-            g.fillColor = unlocked ? new Color(c[0], c[1], c[2], 255) : new Color(218, 208, 194, 180);
-            g.circle(0, 0, r);
-            g.fill();
-            if (isCur) {
-                g.strokeColor = new Color(110, 84, 58, 220);
-                g.lineWidth = 2.5;
-                g.circle(0, 0, r + 3);
-                g.stroke();
-            }
+            const sz = isCur ? 22 : 14;
+            sp.node.getComponent(UITransform)!.setContentSize(sz, sz);
+            sp.color = unlocked ? new Color(c[0], c[1], c[2], 255) : new Color(218, 208, 194, 180);
         });
     }
 
@@ -1696,7 +1688,10 @@ export class ClayPackApp extends Component {
         if (!candidate) return;
 
         const rewarded = await AdService.showRewardedVideo('hint_pack');
-        if (!rewarded) return;
+        if (!rewarded) {
+            Toast.show(I18n.t('adLoading'));
+            return;
+        }
 
         const evicted = this.grid.applyHint(candidate);
         for (const evId of evicted) {

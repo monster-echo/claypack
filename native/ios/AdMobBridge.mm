@@ -151,19 +151,8 @@ static const NSTimeInterval kInterstitialCooldownSec = 60.0;
             if (!error && ad) {
                 ad.fullScreenContentDelegate = s;
                 s->_rewardedAd = ad;
-            }
-        }];
-    }
-
-    if (!s->_interstitialAd && !s->_interstitialLoading) {
-        s->_interstitialLoading = YES;
-        [GADInterstitialAd loadWithAdUnitID:kIosInterstitialUnitId
-                                    request:[GADRequest request]
-                          completionHandler:^(GADInterstitialAd *ad, NSError *error) {
-            s->_interstitialLoading = NO;
-            if (!error && ad) {
-                ad.fullScreenContentDelegate = s;
-                s->_interstitialAd = ad;
+            } else if (error) {
+                NSLog(@"[ClayPackAdMob] Rewarded preload failed: %@", error.localizedDescription);
             }
         }];
     }
@@ -203,7 +192,7 @@ static const NSTimeInterval kInterstitialCooldownSec = 60.0;
 + (void)showRewardedAd:(NSString *)placement callback:(NSString *)cbName {
     dispatch_async(dispatch_get_main_queue(), ^{
         AdMobBridge *s = [self shared];
-        if (!UMPConsentInformation.sharedInstance.canRequestAds || !s->_rewardedAd) {
+        if (!UMPConsentInformation.sharedInstance.canRequestAds) {
             [self preloadAds];
             [self evalJsCallback:cbName ok:NO];
             return;
@@ -213,13 +202,37 @@ static const NSTimeInterval kInterstitialCooldownSec = 60.0;
             [self evalJsCallback:cbName ok:NO];
             return;
         }
-        GADRewardedAd *ad = s->_rewardedAd;
-        s->_rewardedAd = nil;
-        s->_pendingRewardCb = [cbName copy];
-        s->_rewardEarned = NO;
+        if (s->_rewardedAd) {
+            GADRewardedAd *ad = s->_rewardedAd;
+            s->_rewardedAd = nil;
+            s->_pendingRewardCb = [cbName copy];
+            s->_rewardEarned = NO;
 
-        [ad presentFromRootViewController:vc userDidEarnRewardHandler:^{
-            s->_rewardEarned = YES;
+            [ad presentFromRootViewController:vc userDidEarnRewardHandler:^{
+                s->_rewardEarned = YES;
+            }];
+            return;
+        }
+        // On-demand load fallback when preload isn't cached yet
+        [GADRewardedAd loadWithAdUnitID:kIosRewardedUnitId
+                                request:[GADRequest request]
+                      completionHandler:^(GADRewardedAd *ad, NSError *error) {
+            if (error || !ad) {
+                NSLog(@"[ClayPackAdMob] On-demand rewarded failed: %@", error.localizedDescription);
+                [self evalJsCallback:cbName ok:NO];
+                return;
+            }
+            UIViewController *curVC = [self rootVC];
+            if (!curVC) {
+                [self evalJsCallback:cbName ok:NO];
+                return;
+            }
+            ad.fullScreenContentDelegate = s;
+            s->_pendingRewardCb = [cbName copy];
+            s->_rewardEarned = NO;
+            [ad presentFromRootViewController:curVC userDidEarnRewardHandler:^{
+                s->_rewardEarned = YES;
+            }];
         }];
     });
 }

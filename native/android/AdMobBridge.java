@@ -113,28 +113,14 @@ public class AdMobBridge {
                     public void onAdLoaded(@NonNull RewardedAd ad) {
                         sRewardedAd = ad;
                         sRewardedLoading = false;
+                        android.util.Log.i("ClayPackAdMob", "RewardedAd preloaded successfully");
                     }
 
                     @Override
                     public void onAdFailedToLoad(@NonNull LoadAdError err) {
                         sRewardedAd = null;
                         sRewardedLoading = false;
-                    }
-                });
-            }
-            if (sInterstitialAd == null && !sInterstitialLoading) {
-                sInterstitialLoading = true;
-                InterstitialAd.load(sActivity, INTERSTITIAL_UNIT_ID, req, new InterstitialAdLoadCallback() {
-                    @Override
-                    public void onAdLoaded(@NonNull InterstitialAd ad) {
-                        sInterstitialAd = ad;
-                        sInterstitialLoading = false;
-                    }
-
-                    @Override
-                    public void onAdFailedToLoad(@NonNull LoadAdError err) {
-                        sInterstitialAd = null;
-                        sInterstitialLoading = false;
+                        android.util.Log.w("ClayPackAdMob", "RewardedAd preload failed: code=" + err.getCode() + " msg=" + err.getMessage());
                     }
                 });
             }
@@ -157,35 +143,50 @@ public class AdMobBridge {
 
     public static void showRewardedAd(String placement, String cbName) {
         if (sActivity == null || !sCanRequestAds) {
+            android.util.Log.w("ClayPackAdMob", "showRewardedAd blocked: sActivity=" + (sActivity != null) + " sCanRequestAds=" + sCanRequestAds);
             evalJs(cbName, false);
             return;
         }
         sActivity.runOnUiThread(() -> {
-            if (sRewardedAd == null) {
-                preloadAds();
-                evalJs(cbName, false);
+            if (sRewardedAd != null) {
+                presentRewardedAd(sRewardedAd, cbName);
+                sRewardedAd = null;
                 return;
             }
-            RewardedAd ad = sRewardedAd;
-            sRewardedAd = null;
-            final boolean[] earned = { false };
-
-            ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+            // On-demand fallback load when preload wasn't ready yet
+            android.util.Log.i("ClayPackAdMob", "RewardedAd not cached; loading on demand for " + placement);
+            RewardedAd.load(sActivity, REWARDED_UNIT_ID, new AdRequest.Builder().build(), new RewardedAdLoadCallback() {
                 @Override
-                public void onAdDismissedFullScreenContent() {
-                    evalJs(cbName, earned[0]);
-                    preloadAds();
+                public void onAdLoaded(@NonNull RewardedAd ad) {
+                    presentRewardedAd(ad, cbName);
                 }
 
                 @Override
-                public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {
+                public void onAdFailedToLoad(@NonNull LoadAdError err) {
+                    android.util.Log.w("ClayPackAdMob", "On-demand RewardedAd failed: code=" + err.getCode() + " msg=" + err.getMessage());
                     evalJs(cbName, false);
-                    preloadAds();
                 }
             });
-
-            ad.show(sActivity, rewardItem -> earned[0] = true);
         });
+    }
+
+    private static void presentRewardedAd(RewardedAd ad, String cbName) {
+        final boolean[] earned = { false };
+        ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+            @Override
+            public void onAdDismissedFullScreenContent() {
+                evalJs(cbName, earned[0]);
+                preloadAds();
+            }
+
+            @Override
+            public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {
+                android.util.Log.w("ClayPackAdMob", "RewardedAd show failed: " + adError.getMessage());
+                evalJs(cbName, false);
+                preloadAds();
+            }
+        });
+        ad.show(sActivity, rewardItem -> earned[0] = true);
     }
 
     public static void showInterstitialAd(String placement) {
