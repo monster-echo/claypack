@@ -68,13 +68,31 @@ def main() -> int:
         print('ASC app record not found for', args.bundle)
         return 2
 
-    q = urllib.parse.urlencode({'filter[versionString]': args.version, 'limit': 10})
+    q = urllib.parse.urlencode({'filter[platform]': 'IOS', 'limit': 20})
     s, vers = call('GET', f'/apps/{app_id}/appStoreVersions?' + q)
+    all_ios_vers = vers.get('data') or []
     version = None
-    for v in (vers.get('data') or []):
-        if v['attributes'].get('platform') == 'IOS':
+    editable_states = {'PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED'}
+    for v in all_ios_vers:
+        if v['attributes'].get('versionString') == args.version:
             version = v
             break
+    if version is None:
+        # If an editable draft version already exists (e.g. initial 1.0 in PREPARE_FOR_SUBMISSION),
+        # update its versionString in place — Apple returns 409 if you POST a second draft version.
+        for v in all_ios_vers:
+            if v['attributes'].get('appStoreState') in editable_states:
+                old_ver = v['attributes'].get('versionString')
+                ps, patched = call('PATCH', f'/appStoreVersions/{v["id"]}', {'data': {
+                    'type': 'appStoreVersions', 'id': v['id'],
+                    'attributes': {'versionString': args.version}}})
+                if ps == 200:
+                    print(f'Updated existing ASC draft version {old_ver} -> {args.version}')
+                    version = patched['data']
+                else:
+                    print(f'Keeping existing ASC draft version {old_ver} (PATCH -> HTTP {ps})')
+                    version = v
+                break
     if version is None:
         s, created = call('POST', '/appStoreVersions', {'data': {
             'type': 'appStoreVersions',
@@ -86,7 +104,12 @@ def main() -> int:
             return 2
         version = created['data']
     vid = version['id']
-    print(f'ASC version {args.version} [{version["attributes"].get("appStoreState")}] = {vid[:8]}')
+    print(f'ASC version {version["attributes"].get("versionString")} [{version["attributes"].get("appStoreState")}] = {vid[:8]}')
+
+    # Apple forbids setting whatsNew on the very first App Store release (when no prior version was ever live).
+    if len(all_ios_vers) <= 1 and version['attributes'].get('appStoreState') == 'PREPARE_FOR_SUBMISSION':
+        print('Initial App Store release detected — skipping whatsNew (Apple does not accept whatsNew on the first version).')
+        return 0
 
     notes_dir = NOTES_ROOT / args.version
     if not notes_dir.is_dir():
