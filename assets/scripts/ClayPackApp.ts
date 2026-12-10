@@ -318,6 +318,7 @@ export class ClayPackApp extends Component {
         // Prevent Cocos 3.8 WebGL dynamic-atlas texture slot recycling from scrambling Label glyphs
         dynamicAtlasManager.enabled = false;
         AdService.init();
+        AudioService.init(this.node);
         profiler.hideStats();
         this.applyResponsiveResolution();
         view.setResizeCallback(() => {

@@ -1,9 +1,59 @@
+import { AudioClip, AudioSource, Node, resources } from 'cc';
 import { MaterialSfx } from './types';
 
-/** Lightweight procedural WebAudio tactile SFX for clay, glass, wood, and fabric pieces. */
+const SFX_KEYS = [
+    'sfx_pickup',
+    'sfx_rotate',
+    'sfx_snap_clay',
+    'sfx_snap_glass',
+    'sfx_snap_wood',
+    'sfx_reject',
+    'sfx_win',
+] as const;
+
+type SfxKey = (typeof SFX_KEYS)[number];
+
+/**
+ * Cross-platform tactile SFX service.
+ * Uses native Cocos AudioSource + preloaded AudioClip MP3s (works on Android, iOS, WeChat, Web)
+ * with WebAudio oscillator fallback on browsers before clips finish loading.
+ */
 export class AudioService {
     private static ctx: AudioContext | null = null;
+    private static sfxSource: AudioSource | null = null;
+    private static clips: Partial<Record<SfxKey, AudioClip>> = {};
+    private static initialized = false;
     public static muted = false;
+
+    public static init(hostNode: Node): void {
+        if (!this.sfxSource || !this.sfxSource.isValid) {
+            const sfxNode = new Node('SfxAudioHost');
+            sfxNode.parent = hostNode;
+            this.sfxSource = sfxNode.addComponent(AudioSource);
+            this.sfxSource.loop = false;
+            this.sfxSource.playOnAwake = false;
+            this.sfxSource.volume = 1.0;
+        }
+        if (this.initialized) return;
+        this.initialized = true;
+        for (const key of SFX_KEYS) {
+            resources.load(`audio/${key}`, AudioClip, (err, clip) => {
+                if (!err && clip) {
+                    this.clips[key] = clip;
+                }
+            });
+        }
+    }
+
+    private static playClip(key: SfxKey, volume = 0.85): boolean {
+        if (this.muted) return true;
+        const clip = this.clips[key];
+        if (clip && this.sfxSource && this.sfxSource.isValid) {
+            this.sfxSource.playOneShot(clip, volume);
+            return true;
+        }
+        return false;
+    }
 
     private static getCtx(): AudioContext | null {
         if (this.muted || typeof window === 'undefined') return null;
@@ -15,15 +65,22 @@ export class AudioService {
     }
 
     public static playPickup(): void {
+        if (this.playClip('sfx_pickup', 0.72)) return;
         this.tone(360, 520, 0.06, 'sine', 0.14);
     }
 
     public static playRotate(): void {
+        if (this.playClip('sfx_rotate', 0.68)) return;
         this.tone(540, 680, 0.05, 'triangle', 0.12);
     }
 
     public static playSnap(material: MaterialSfx, combo = 0): void {
-        // Rising C-major pentatonic chime layered on top of tactile material pop for addictive combo flow!
+        const key: SfxKey =
+            material === 'glass' ? 'sfx_snap_glass' :
+            material === 'wood' ? 'sfx_snap_wood' :
+            'sfx_snap_clay';
+        if (this.playClip(key, Math.min(1.0, 0.78 + combo * 0.04))) return;
+
         const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
         const chimeFreq = scale[Math.min(combo, scale.length - 1)];
         if (material === 'glass') {
@@ -41,10 +98,12 @@ export class AudioService {
     }
 
     public static playReject(): void {
+        if (this.playClip('sfx_reject', 0.72)) return;
         this.tone(190, 130, 0.09, 'sine', 0.14);
     }
 
     public static playWin(): void {
+        if (this.playClip('sfx_win', 0.92)) return;
         const notes = [523.25, 659.25, 783.99, 1046.5];
         notes.forEach((freq, i) => {
             setTimeout(() => this.tone(freq, freq * 1.02, 0.18, 'triangle', 0.14), i * 85);
