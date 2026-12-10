@@ -28,7 +28,16 @@ import com.google.android.ump.UserMessagingPlatform;
 
 public class AdMobBridge {
     // Production App ID (AndroidManifest.xml APPLICATION_ID): ca-app-pub-2271052258925299~3113436738
-    private static final String REWARDED_UNIT_ID = "ca-app-pub-2271052258925299/8738840490";
+    private static final String PROD_REWARDED_UNIT_ID = "ca-app-pub-2271052258925299/8738840490";
+    private static final String TEST_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917";
+
+    private static String getRewardedUnitId() {
+        if (sActivity != null
+            && (sActivity.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            return TEST_REWARDED_UNIT_ID;
+        }
+        return PROD_REWARDED_UNIT_ID;
+    }
     private static final String INTERSTITIAL_UNIT_ID = "ca-app-pub-2271052258925299/8738840490";
     private static final String BANNER_UNIT_ID = "ca-app-pub-2271052258925299/8738840490";
 
@@ -108,7 +117,7 @@ public class AdMobBridge {
             AdRequest req = new AdRequest.Builder().build();
             if (sRewardedAd == null && !sRewardedLoading) {
                 sRewardedLoading = true;
-                RewardedAd.load(sActivity, REWARDED_UNIT_ID, req, new RewardedAdLoadCallback() {
+                RewardedAd.load(sActivity, getRewardedUnitId(), req, new RewardedAdLoadCallback() {
                     @Override
                     public void onAdLoaded(@NonNull RewardedAd ad) {
                         sRewardedAd = ad;
@@ -155,7 +164,7 @@ public class AdMobBridge {
             }
             // On-demand fallback load when preload wasn't ready yet
             android.util.Log.i("ClayPackAdMob", "RewardedAd not cached; loading on demand for " + placement);
-            RewardedAd.load(sActivity, REWARDED_UNIT_ID, new AdRequest.Builder().build(), new RewardedAdLoadCallback() {
+            RewardedAd.load(sActivity, getRewardedUnitId(), new AdRequest.Builder().build(), new RewardedAdLoadCallback() {
                 @Override
                 public void onAdLoaded(@NonNull RewardedAd ad) {
                     presentRewardedAd(ad, cbName);

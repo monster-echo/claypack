@@ -11,7 +11,11 @@
 #include "cocos/application/ApplicationManager.h"
 #include <string>
 
+#ifdef DEBUG
+static NSString *const kIosRewardedUnitId = @"ca-app-pub-3940256099942544/1712485313";
+#else
 static NSString *const kIosRewardedUnitId = @"ca-app-pub-2271052258925299/6941001105";
+#endif
 static NSString *const kIosInterstitialUnitId = @"ca-app-pub-2271052258925299/6941001105";
 static NSString *const kIosBannerUnitId = @"ca-app-pub-2271052258925299/6941001105";
 static const NSTimeInterval kInterstitialCooldownSec = 60.0;
