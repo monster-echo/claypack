@@ -313,7 +313,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp export/ios/export/claypack.ipa "dist/claypack-$VERSION+$BUILD.ipa"
+          cp "export/ios/claypack-$VERSION.ipa" "dist/claypack-$VERSION+$BUILD.ipa"
           (cd dist && shasum -a 256 "claypack-$VERSION+$BUILD.ipa" > "claypack-$VERSION+$BUILD.ipa.sha256")
 
       - uses: actions/upload-artifact@v4

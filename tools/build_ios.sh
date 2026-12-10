@@ -547,6 +547,7 @@ cat > "$ICONSET/Contents.json" <<'JSON'
 JSON
 xcrun actool --compile "$ROOT/.tmp/appicon-out" --app-icon AppIcon \
 	--output-partial-info-plist "$ROOT/.tmp/appicon-out/partial.plist" \
+	--target-device iphone --target-device ipad \
 	--platform iphoneos --minimum-deployment-target "$IOS_DEPLOYMENT_TARGET" \
 	"$ICONSET"
 cp "$ROOT/.tmp/appicon-out/Assets.car" "$APP_BUNDLE/Assets.car"
