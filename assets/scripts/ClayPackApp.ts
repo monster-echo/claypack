@@ -23,6 +23,7 @@ import {
     AudioClip,
     profiler,
     dynamicAtlasManager,
+    sys,
 } from 'cc';
 import { GridModel, rotateCells, getCellsBounds } from './GridModel';
 import { ITEM_CATALOG } from './ItemCatalog';
@@ -153,8 +154,8 @@ export class ClayPackApp extends Component {
     private rootW = 750;
     private rootH = 1334;
 
-    private boardSize = 640;
-    private boardCenterY = 175;
+    private boardSize = 780;
+    private boardCenterY = 205;
     private cellSize = 80;
     private gridOriginX = 0;
     private gridOriginY = 0;
@@ -214,6 +215,7 @@ export class ClayPackApp extends Component {
     private lastSnapTime = 0;
     private winStreak = 0;
     private levelStars: Record<number, number> = {};
+    private spriteCache = new Map<string, SpriteFrame>();
 
     private pieceViews: Map<string, PieceView> = new Map();
     private activeDrag: {
@@ -366,11 +368,15 @@ export class ClayPackApp extends Component {
         this.loadLevel(Math.min(this.currentLevelIndex, LEVELS.length - 1));
         this.showHomeScreen();
 
-        // Play studio splash, then present the cozy polymer clay Home Screen
-        void StudioSplash.play({
-            theme: 'light',
-            region: 'auto',
-        });
+        // Native iOS/Android already shows the full-screen NORTHEND GAMES LaunchScreen
+        // (seamless via AppDelegate splashOverlay); skip duplicate StudioSplash on native
+        // so the logo never jumps/shrinks between native LaunchScreen and Cocos scene.
+        if (!sys.isNative) {
+            void StudioSplash.play({
+                theme: 'light',
+                region: 'auto',
+            });
+        }
     }
 
     private loadSavedProgress() {
@@ -454,8 +460,14 @@ export class ClayPackApp extends Component {
     }
 
     private loadSprite(path: string, onLoaded: (sf: SpriteFrame) => void) {
+        const cached = this.spriteCache.get(path);
+        if (cached && cached.isValid) {
+            onLoaded(cached);
+            return;
+        }
         resources.load(`${path}/spriteFrame`, SpriteFrame, (err, sf) => {
             if (!err && sf) {
+                this.spriteCache.set(path, sf);
                 onLoaded(sf);
                 return;
             }
@@ -465,6 +477,7 @@ export class ClayPackApp extends Component {
                     tex.image = img;
                     const frame = new SpriteFrame();
                     frame.texture = tex;
+                    this.spriteCache.set(path, frame);
                     onLoaded(frame);
                 }
             });
@@ -477,13 +490,13 @@ export class ClayPackApp extends Component {
         this.bgLayer = this.makeNode('BgLayer', this.node, bgSpan, bgSpan);
         this.addSolidBg(this.bgLayer, new Color(245, 239, 228, 255));
 
-        // Tray card at bottom for unplaced pieces
-        const trayCard = this.makeNode('TrayCard', this.bgLayer, 690, 420);
-        trayCard.setPosition(0, -375, 0);
-        this.addRoundedCardBg(trayCard, new Color(238, 228, 209, 255));
-
         this.boardLayer = this.makeNode('BoardLayer', this.node, this.boardSize, this.boardSize);
         this.boardLayer.setPosition(0, this.boardCenterY, 0);
+
+        // Tray card at bottom for unplaced pieces (placed above BoardLayer so larger container backdrop never clips tray top)
+        const trayCard = this.makeNode('TrayCard', this.node, 690, 420);
+        trayCard.setPosition(0, -375, 0);
+        this.addRoundedCardBg(trayCard, new Color(238, 228, 209, 255));
 
         const guideNode = this.makeNode('GridGuide', this.node);
         this.gridGuideGraphics = guideNode.addComponent(Graphics);
@@ -526,8 +539,8 @@ export class ClayPackApp extends Component {
         const topY = Math.min(this.rootH / 2 - Math.max(108, safeInsets.top + 68), 650);
 
         // Level pill (tap to open 100-level selector)
-        const lvlNode = this.makeNode('LevelLabel', this.hudLayer, 160, 56);
-        lvlNode.setPosition(-275, topY, 0);
+        const lvlNode = this.makeNode('LevelLabel', this.hudLayer, 150, 56);
+        lvlNode.setPosition(-282, topY, 0);
         this.levelLabel = lvlNode.addComponent(Label);
         this.levelLabel.fontSize = 34;
         this.levelLabel.isBold = true;
@@ -538,31 +551,31 @@ export class ClayPackApp extends Component {
 
         // Countdown timer
         const timerNode = this.makeNode('TimerLabel', this.hudLayer, 120, 56);
-        timerNode.setPosition(-135, topY, 0);
+        timerNode.setPosition(-148, topY, 0);
         this.timerLabel = timerNode.addComponent(Label);
         this.timerLabel.fontSize = 32;
         this.timerLabel.isBold = true;
         this.timerLabel.color = new Color(112, 92, 72, 255);
 
         // Progress counter (e.g. 3 / 7)
-        const progNode = this.makeNode('ProgressLabel', this.hudLayer, 110, 56);
-        progNode.setPosition(-20, topY, 0);
+        const progNode = this.makeNode('ProgressLabel', this.hudLayer, 108, 56);
+        progNode.setPosition(-36, topY, 0);
         this.progressLabel = progNode.addComponent(Label);
         this.progressLabel.fontSize = 28;
         this.progressLabel.color = new Color(148, 124, 102, 255);
 
         // Compact streak indicator below level pill when streak >= 2
-        const streakNode = this.makeNode('StreakLabel', this.hudLayer, 160, 34);
-        streakNode.setPosition(-275, topY - 40, 0);
+        const streakNode = this.makeNode('StreakLabel', this.hudLayer, 150, 34);
+        streakNode.setPosition(-282, topY - 40, 0);
         this.streakLabel = streakNode.addComponent(Label);
         this.streakLabel.fontSize = 22;
         this.streakLabel.isBold = true;
         this.streakLabel.color = new Color(224, 118, 72, 255);
 
         // Minimalist polymer clay HUD buttons (Hint + Pause; Reset & Sound live cleanly inside Pause!)
-        const hintBtn = this.createClayButton(this.hudLayer, 'HintBtn', 176, topY, 160, 76, 'textures/ui/btn_coral', I18n.t('hint'), 'textures/ui/icon_hint', () => this.onHintClick());
+        const hintBtn = this.createClayButton(this.hudLayer, 'HintBtn', 162, topY, 176, 84, 'textures/ui/btn_coral', I18n.t('hint'), 'textures/ui/icon_hint', () => this.onHintClick());
         this.hintBtnLabel = hintBtn.getComponentInChildren(Label)!;
-        this.createClayIconButton(this.hudLayer, 'PauseBtn', 316, topY, 76, 'textures/ui/icon_pause', () => this.openPauseOverlay());
+        this.createClayIconButton(this.hudLayer, 'PauseBtn', 310, topY, 84, 'textures/ui/icon_pause', () => this.openPauseOverlay());
 
         // Subtle one-line interaction hint
         const tipNode = this.makeNode('TipLabel', this.hudLayer, 600, 36);
@@ -716,36 +729,36 @@ export class ClayPackApp extends Component {
         this.pauseLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         this.pauseLayer.on(Node.EventType.TOUCH_START, () => {});
 
-        const card = this.makeNode('Card', this.pauseLayer, 500, 450);
+        const card = this.makeNode('Card', this.pauseLayer, 600, 500);
         this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
-        const titleNode = this.makeNode('PauseTitle', card, 420, 68);
-        titleNode.setPosition(0, 146, 0);
+        const titleNode = this.makeNode('PauseTitle', card, 460, 72);
+        titleNode.setPosition(0, 172, 0);
         this.pauseTitleLabel = titleNode.addComponent(Label);
         this.pauseTitleLabel.string = I18n.t('pauseTitle');
-        this.pauseTitleLabel.fontSize = 42;
-        this.pauseTitleLabel.lineHeight = 56;
+        this.pauseTitleLabel.fontSize = 44;
+        this.pauseTitleLabel.lineHeight = 58;
         this.pauseTitleLabel.isBold = true;
         this.pauseTitleLabel.color = new Color(92, 74, 58, 255);
 
-        const resumeBtn = this.createClayButton(card, 'ResumeBtn', 0, 46, 280, 96, 'textures/ui/btn_mint', I18n.t('resume'), 'textures/ui/icon_play', () => {
+        const resumeBtn = this.createClayButton(card, 'ResumeBtn', 0, 56, 330, 102, 'textures/ui/btn_mint', I18n.t('resume'), 'textures/ui/icon_play', () => {
             this.pauseLayer.active = false;
             this.timerRunning = true;
         });
         this.pauseResumeLabel = resumeBtn.getComponentInChildren(Label)!;
 
-        const resetBtn = this.createClayButton(card, 'PauseResetBtn', 0, -64, 280, 92, 'textures/ui/btn_coral', I18n.t('reset'), 'textures/ui/icon_reset', () => {
+        const resetBtn = this.createClayButton(card, 'PauseResetBtn', 0, -64, 330, 98, 'textures/ui/btn_coral', I18n.t('reset'), 'textures/ui/icon_reset', () => {
             this.pauseLayer.active = false;
             this.loadLevel(this.currentLevelIndex);
         });
         this.pauseResetLabel = resetBtn.getComponentInChildren(Label)!;
 
-        const soundBtn = this.createClayIconButton(card, 'PauseSoundBtn', -66, -162, 82, 'textures/ui/icon_sound_on', () => {
+        const soundBtn = this.createClayIconButton(card, 'PauseSoundBtn', -76, -176, 92, 'textures/ui/icon_sound_on', () => {
             this.toggleSound();
         });
         this.soundIconSprite = soundBtn.getChildByName('Icon')!.getComponent(Sprite)!;
 
-        this.createClayIconButton(card, 'PauseHomeBtn', 66, -162, 82, 'textures/ui/icon_home', () => {
+        this.createClayIconButton(card, 'PauseHomeBtn', 76, -176, 92, 'textures/ui/icon_home', () => {
             this.showHomeScreen();
         });
     }
@@ -766,35 +779,35 @@ export class ClayPackApp extends Component {
         this.settingsLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         this.settingsLayer.on(Node.EventType.TOUCH_START, () => {});
 
-        const card = this.makeNode('Card', this.settingsLayer, 520, 460);
+        const card = this.makeNode('Card', this.settingsLayer, 600, 520);
         this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
-        const titleNode = this.makeNode('SettingsTitle', card, 380, 64);
-        titleNode.setPosition(0, 162, 0);
+        const titleNode = this.makeNode('SettingsTitle', card, 380, 68);
+        titleNode.setPosition(0, 190, 0);
         this.settingsTitleLabel = titleNode.addComponent(Label);
         this.settingsTitleLabel.string = I18n.t('settingsTitle');
-        this.settingsTitleLabel.fontSize = 40;
-        this.settingsTitleLabel.lineHeight = 54;
+        this.settingsTitleLabel.fontSize = 42;
+        this.settingsTitleLabel.lineHeight = 56;
         this.settingsTitleLabel.isBold = true;
         this.settingsTitleLabel.color = new Color(92, 74, 58, 255);
 
-        this.createClayIconButton(card, 'SettingsCloseBtn', 202, 164, 62, 'textures/ui/icon_close', () => {
+        this.createClayIconButton(card, 'SettingsCloseBtn', 236, 192, 80, 'textures/ui/icon_close', () => {
             this.settingsLayer.active = false;
         });
 
-        const soundBtn = this.createClayButton(card, 'SetSoundBtn', 0, 60, 340, 88, 'textures/ui/btn_cream', I18n.t('soundOn'), 'textures/ui/icon_sound_on', () => {
+        const soundBtn = this.createClayButton(card, 'SetSoundBtn', 0, 74, 400, 96, 'textures/ui/btn_cream', I18n.t('soundOn'), 'textures/ui/icon_sound_on', () => {
             this.toggleSound();
             this.refreshSettingsLabels();
         });
         this.settingsSoundLabel = soundBtn.getComponentInChildren(Label)!;
 
-        const langBtn = this.createClayButton(card, 'SetLangBtn', 0, -44, 340, 88, 'textures/ui/btn_cream', I18n.t('langName'), '', () => {
+        const langBtn = this.createClayButton(card, 'SetLangBtn', 0, -44, 400, 96, 'textures/ui/btn_cream', I18n.t('langName'), '', () => {
             I18n.cycleLang();
             this.refreshAllLocalizedText();
         });
         this.settingsLangLabel = langBtn.getComponentInChildren(Label)!;
 
-        const privBtn = this.createClayButton(card, 'SetPrivacyBtn', 0, -148, 340, 88, 'textures/ui/btn_cream', I18n.t('privacyTitle'), 'textures/ui/icon_privacy', () => {
+        const privBtn = this.createClayButton(card, 'SetPrivacyBtn', 0, -162, 400, 96, 'textures/ui/btn_cream', I18n.t('privacyTitle'), 'textures/ui/icon_privacy', () => {
             this.openPrivacyOverlay();
         });
         this.settingsPrivacyLabel = privBtn.getComponentInChildren(Label)!;
@@ -826,7 +839,7 @@ export class ClayPackApp extends Component {
         this.privacyTitleLabel.isBold = true;
         this.privacyTitleLabel.color = new Color(92, 74, 58, 255);
 
-        this.createClayIconButton(card, 'PrivacyCloseBtn', 248, 364, 62, 'textures/ui/icon_close', () => {
+        this.createClayIconButton(card, 'PrivacyCloseBtn', 246, 364, 80, 'textures/ui/icon_close', () => {
             this.privacyLayer.active = false;
         });
 
@@ -846,7 +859,7 @@ export class ClayPackApp extends Component {
         this.privacyBodyLabel.overflow = Label.Overflow.SHRINK;
         this.privacyBodyLabel.color = new Color(96, 76, 58, 255);
 
-        const okBtn = this.createClayButton(card, 'PrivacyOkBtn', 0, -342, 280, 92, 'textures/ui/btn_mint', I18n.t('gotIt'), '', () => {
+        const okBtn = this.createClayButton(card, 'PrivacyOkBtn', 0, -342, 310, 98, 'textures/ui/btn_mint', I18n.t('gotIt'), '', () => {
             this.privacyLayer.active = false;
         });
         this.privacyGotItLabel = okBtn.getComponentInChildren(Label)!;
@@ -921,14 +934,14 @@ export class ClayPackApp extends Component {
         this.winLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         this.winLayer.on(Node.EventType.TOUCH_START, () => {});
 
-        const card = this.makeNode('Card', this.winLayer, 540, 390);
+        const card = this.makeNode('Card', this.winLayer, 600, 440);
         this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
         // Celebration clay stars (1-3 dynamic earned stars)
         this.winStarNodes = [];
-        [-95, 0, 95].forEach((sx, i) => {
-            const starN = this.makeNode(`Star_${i}`, card, i === 1 ? 86 : 68, i === 1 ? 86 : 68);
-            starN.setPosition(sx, i === 1 ? 142 : 128, 0);
+        [-106, 0, 106].forEach((sx, i) => {
+            const starN = this.makeNode(`Star_${i}`, card, i === 1 ? 94 : 74, i === 1 ? 94 : 74);
+            starN.setPosition(sx, i === 1 ? 156 : 140, 0);
             const sp = starN.addComponent(Sprite);
             sp.sizeMode = Sprite.SizeMode.CUSTOM;
             this.loadSprite('textures/ui/icon_star', (sf) => {
@@ -937,21 +950,21 @@ export class ClayPackApp extends Component {
             this.winStarNodes.push(starN);
         });
 
-        const titleNode = this.makeNode('WinTitle', card, 480, 74);
-        titleNode.setPosition(0, 48, 0);
+        const titleNode = this.makeNode('WinTitle', card, 520, 76);
+        titleNode.setPosition(0, 52, 0);
         this.winTitleLabel = titleNode.addComponent(Label);
         this.winTitleLabel.string = I18n.t('clearTitle');
-        this.winTitleLabel.fontSize = 44;
+        this.winTitleLabel.fontSize = 46;
         this.winTitleLabel.isBold = true;
         this.winTitleLabel.color = new Color(92, 74, 58, 255);
 
-        const themeHintNode = this.makeNode('WinThemeHint', card, 480, 40);
+        const themeHintNode = this.makeNode('WinThemeHint', card, 520, 42);
         themeHintNode.setPosition(0, -10, 0);
         this.winThemeHintLabel = themeHintNode.addComponent(Label);
-        this.winThemeHintLabel.fontSize = 23;
+        this.winThemeHintLabel.fontSize = 25;
         this.winThemeHintLabel.color = new Color(156, 126, 98, 255);
 
-        const nextBtn = this.createClayButton(card, 'NextBtn', 0, -96, 250, 102, 'textures/ui/btn_mint', I18n.t('nextLevel'), '', () => {
+        const nextBtn = this.createClayButton(card, 'NextBtn', 0, -108, 300, 108, 'textures/ui/btn_mint', I18n.t('nextLevel'), '', () => {
             const next = (this.currentLevelIndex + 1) % LEVELS.length;
             this.loadLevel(next);
         });
@@ -964,33 +977,33 @@ export class ClayPackApp extends Component {
         this.timeUpLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         this.timeUpLayer.on(Node.EventType.TOUCH_START, () => {});
 
-        const card = this.makeNode('Card', this.timeUpLayer, 540, 360);
+        const card = this.makeNode('Card', this.timeUpLayer, 600, 420);
         this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
-        const titleNode = this.makeNode('TimeUpTitle', card, 460, 80);
-        titleNode.setPosition(0, 72, 0);
+        const titleNode = this.makeNode('TimeUpTitle', card, 500, 82);
+        titleNode.setPosition(0, 114, 0);
         const titleLbl = titleNode.addComponent(Label);
         titleLbl.string = I18n.t('timeUpTitle');
-        titleLbl.fontSize = 46;
+        titleLbl.fontSize = 48;
         titleLbl.isBold = true;
         titleLbl.color = new Color(204, 96, 84, 255);
 
-        // Rewarded Video +30s Continue button (preserves current board AND protects win streak!)
-        this.createClayButton(card, 'AddTimeBtn', 0, -24, 250, 96, 'textures/ui/btn_coral', I18n.t('addTime'), 'textures/ui/icon_video', async () => {
+        // Rewarded Video +60s Continue button (preserves current board AND protects win streak!)
+        this.createClayButton(card, 'AddTimeBtn', 0, -2, 310, 104, 'textures/ui/btn_coral', I18n.t('addTime'), 'textures/ui/icon_video', async () => {
             const ok = await AdService.showRewardedVideo('revive_time');
             if (!ok) {
                 Toast.show(I18n.t('adLoading'));
                 return;
             }
             this.usedReviveThisRun = true;
-            this.remainingTime = 30;
+            this.remainingTime = 60;
             this.timeUpLayer.active = false;
             this.timerRunning = true;
             this.refreshTimerLabel();
         });
 
         // Reset button
-        this.createClayButton(card, 'RetryBtn', 0, -120, 190, 74, 'textures/ui/btn_cream', I18n.t('reset'), '', () => {
+        this.createClayButton(card, 'RetryBtn', 0, -120, 240, 86, 'textures/ui/btn_cream', I18n.t('reset'), '', () => {
             this.winStreak = 0;
             this.saveProgress();
             this.loadLevel(this.currentLevelIndex);
@@ -1003,38 +1016,38 @@ export class ClayPackApp extends Component {
         this.levelSelectLayer.getComponent(UITransform)!.setContentSize(3000, 3000);
         this.levelSelectLayer.on(Node.EventType.TOUCH_START, () => {});
 
-        const card = this.makeNode('Card', this.levelSelectLayer, 640, 780);
+        const card = this.makeNode('Card', this.levelSelectLayer, 650, 830);
         this.addRoundedCardBg(card, new Color(252, 247, 238, 255));
 
-        const titleNode = this.makeNode('Title', card, 400, 60);
-        titleNode.setPosition(0, 326, 0);
+        const titleNode = this.makeNode('Title', card, 400, 64);
+        titleNode.setPosition(0, 348, 0);
         const tLbl = titleNode.addComponent(Label);
         tLbl.string = I18n.t('selectLevel');
-        tLbl.fontSize = 38;
+        tLbl.fontSize = 40;
         tLbl.isBold = true;
         tLbl.color = new Color(92, 74, 58, 255);
 
-        this.createClayIconButton(card, 'CloseSelect', 265, 326, 62, 'textures/ui/icon_close', () => {
+        this.createClayIconButton(card, 'CloseSelect', 260, 348, 80, 'textures/ui/icon_close', () => {
             this.levelSelectLayer.active = false;
             this.timerRunning = !this.winLayer.active && !this.timeUpLayer.active;
         });
 
-        this.levelGridContainer = this.makeNode('LevelGrid', card, 560, 520);
-        this.levelGridContainer.setPosition(0, 12, 0);
+        this.levelGridContainer = this.makeNode('LevelGrid', card, 590, 560);
+        this.levelGridContainer.setPosition(0, 16, 0);
 
         // Prev / Next page controls (20 levels per page -> 5 pages for 100 levels)
-        this.createClayButton(card, 'PrevPage', -170, -315, 130, 66, 'textures/ui/btn_cream', '<', '', () => {
+        this.createClayButton(card, 'PrevPage', -180, -338, 148, 80, 'textures/ui/btn_cream', '<', '', () => {
             const totalPages = Math.max(1, Math.ceil(LEVELS.length / 20));
             this.levelSelectPage = (this.levelSelectPage - 1 + totalPages) % totalPages;
             this.renderLevelSelectPage();
         });
-        const pageNode = this.makeNode('PageLabel', card, 160, 50);
-        pageNode.setPosition(0, -315, 0);
+        const pageNode = this.makeNode('PageLabel', card, 160, 54);
+        pageNode.setPosition(0, -338, 0);
         this.levelPageLabel = pageNode.addComponent(Label);
-        this.levelPageLabel.fontSize = 28;
+        this.levelPageLabel.fontSize = 30;
         this.levelPageLabel.isBold = true;
         this.levelPageLabel.color = new Color(112, 92, 72, 255);
-        this.createClayButton(card, 'NextPage', 170, -315, 130, 66, 'textures/ui/btn_cream', '>', '', () => {
+        this.createClayButton(card, 'NextPage', 180, -338, 148, 80, 'textures/ui/btn_cream', '>', '', () => {
             const totalPages = Math.max(1, Math.ceil(LEVELS.length / 20));
             this.levelSelectPage = (this.levelSelectPage + 1) % totalPages;
             this.renderLevelSelectPage();
@@ -1057,14 +1070,14 @@ export class ClayPackApp extends Component {
         this.levelPageLabel.string = `${startIdx + 1} - ${endIdx}`;
 
         const cols = 4;
-        const cellW = 132;
-        const cellH = 100;
+        const cellW = 142;
+        const cellH = 104;
         for (let idx = startIdx; idx < endIdx; idx++) {
             const local = idx - startIdx;
             const c = local % cols;
             const r = Math.floor(local / cols);
             const bx = -((cols - 1) * cellW) / 2 + c * cellW;
-            const by = 205 - r * cellH;
+            const by = 212 - r * cellH;
             const isLocked = idx > this.maxUnlockedIndex;
             const isCur = idx === this.currentLevelIndex;
             const isCleared = idx < this.maxUnlockedIndex;
@@ -1080,8 +1093,8 @@ export class ClayPackApp extends Component {
                 `LvBtn_${idx}`,
                 bx,
                 by,
-                114,
-                72,
+                126,
+                80,
                 bgPath,
                 `${idx + 1}`,
                 isLocked ? 'textures/ui/icon_lock' : '',
@@ -1935,9 +1948,15 @@ export class ClayPackApp extends Component {
     }
 
     private refreshTimerLabel() {
-        const sec = Math.ceil(this.remainingTime);
-        this.timerLabel.string = `${sec}s`;
-        this.timerLabel.color = sec <= 10 ? new Color(214, 86, 76, 255) : new Color(112, 92, 72, 255);
+        const sec = Math.max(0, Math.ceil(this.remainingTime));
+        if (sec >= 60) {
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            this.timerLabel.string = `${m}:${s < 10 ? '0' : ''}${s}`;
+        } else {
+            this.timerLabel.string = `${sec}s`;
+        }
+        this.timerLabel.color = sec <= 15 ? new Color(214, 86, 76, 255) : new Color(112, 92, 72, 255);
     }
 
     private onTimeUp() {
